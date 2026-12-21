@@ -2,7 +2,8 @@
 
 A Flutter mobile application with a Firebase backend (database and authentication).
 
-> Replace this paragraph with 2-3 sentences describing what the app does and who it is for.
+> >The Inmate Financial & Prison Canteen Management System (Prisons Service Canteen) is a cross-platform mobile and desktop application built with Flutter and Firebase (with local SQLite support) for correctional facilities in Uganda. It digitizes inmate trust accounts—handling deposits, withdrawals, court fines, restitution, and medical copays with live balance and overdraft checks—alongside a UGX canteen point-of-sale (POS) catalog and automated financial and audit summaries. It is designed for prison welfare officers, canteen officers, and facility administrators.
+
 
 ## Team and Branches
 
