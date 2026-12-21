@@ -6,8 +6,7 @@ A Flutter mobile application with a Firebase backend (database and authenticatio
 
 ## Team and Branches
 
-Repository: https://github.com/okellomike8-sketch/Great
-
+Repository: [https://github.com/okellomike8-sketch/Prison-canteen-flutter](https://github.com/okellomike8-sketch/Prison-canteen-flutter)
 | Branch | Owner / Purpose |
 |---|---|
 | `main` | Stable code. Only merge finished, working features. |
