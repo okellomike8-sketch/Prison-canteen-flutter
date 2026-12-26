@@ -1,7 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+﻿import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import 'canteen_catalog.dart';
+import 'utils/excel_exporter.dart';
 
 // ==========================================
 // 4. NEW TRANSACTION PAGE
@@ -370,13 +371,41 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Recent Transactions',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Statement & Transactions',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: foundTransactions.isEmpty
+                        ? null
+                        : () {
+                            final rows = foundTransactions
+                                .map(
+                                  (d) => Map<String, dynamic>.from(
+                                    d.data() as Map,
+                                  ),
+                                )
+                                .toList()
+                                .reversed
+                                .toList();
+                            ExcelExporter.exportStatementCsv(
+                              title:
+                                  'Inmate Statement - $searchedId ($inmateName)',
+                              rows: rows,
+                              fileName: 'statement_$searchedId.csv',
+                            );
+                          },
+                    icon: const Icon(Icons.table_view),
+                    label: const Text('Export Statement'),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Expanded(
@@ -400,7 +429,8 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
                               color: isDeposit ? Colors.green : Colors.red,
                             ),
                             title: Text(
-                              (data['transactionType'] ?? 'Unknown').toString(),
+                              (data['transactionType'] ?? 'Unknown')
+                                  .toString(),
                             ),
                             subtitle: Text(
                               'Ref: ${(data['reference'] ?? 'N/A').toString()}',
@@ -409,7 +439,9 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
                               '${isDeposit ? '+' : '-'}UGX ${amt.toStringAsFixed(0)}',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: isDeposit ? Colors.green : Colors.red,
+                                color: isDeposit
+                                    ? Colors.green
+                                    : Colors.red,
                               ),
                             ),
                           );
@@ -804,9 +836,13 @@ class ReportsPage extends StatelessWidget {
 
           double totalDeposits = 0.0;
           double totalWithdrawals = 0.0;
-          int transactionCount = snapshot.data!.docs.length;
+          final docs = snapshot.data!.docs;
+          final int transactionCount = docs.length;
+          final txMaps = docs
+              .map((d) => Map<String, dynamic>.from(d.data() as Map))
+              .toList();
 
-          for (var doc in snapshot.data!.docs) {
+          for (var doc in docs) {
             final data = doc.data() as Map<String, dynamic>;
             final amt = (data['amount'] ?? 0).toDouble();
             final type = (data['transactionType'] ?? '').toString();
@@ -822,6 +858,34 @@ class ReportsPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: txMaps.isEmpty
+                          ? null
+                          : () => ExcelExporter.exportTransactionsCsv(
+                                rows: txMaps,
+                                fileName: 'all_inmate_transactions.csv',
+                              ),
+                      icon: const Icon(Icons.file_download),
+                      label: const Text('Export Transactions (Excel)'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: txMaps.isEmpty
+                          ? null
+                          : () => ExcelExporter.exportStatementCsv(
+                                title: 'UPS Financial Statement',
+                                rows: txMaps,
+                                fileName: 'ups_financial_statement.csv',
+                              ),
+                      icon: const Icon(Icons.table_view),
+                      label: const Text('Export Statement (Excel)'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
                 _buildReportCard('Total Deposits', totalDeposits, Colors.green),
                 const SizedBox(height: 12),
                 _buildReportCard(

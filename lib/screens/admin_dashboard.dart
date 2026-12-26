@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
 
+import '../canteen_catalog.dart';
 import '../models/portal_models.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -23,7 +24,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
   final ImagePicker _picker = ImagePicker();
   final TextEditingController _searchController = TextEditingController();
 
-  int _selectedSection = 0; // 0 = Bookings, 1 = Prisoners
+  // 0 = Bookings, 1 = Inmate Directory, 2 = Users & Visitors, 3 = Canteen Items
+  int _selectedSection = 0;
   String _selectedStation = 'All Stations';
   String _searchQuery = '';
 
@@ -50,14 +52,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final q = _searchQuery.trim().toLowerCase();
     if (q.isEmpty) return true;
     final name =
-        '${data['fullName'] ?? ''} ${data['prisonerName'] ?? ''}'.toLowerCase();
+        '${data['fullName'] ?? ''} ${data['prisonerName'] ?? ''} ${data['name'] ?? ''}'
+            .toLowerCase();
     final inmateNo = '${data['inmateNo'] ?? ''} $fallbackId'.toLowerCase();
     final accountNo = (data['accountNo'] ?? '').toString().toLowerCase();
     final receiptRef = (data['receiptRef'] ?? '').toString().toLowerCase();
+    final email = (data['email'] ?? '').toString().toLowerCase();
+    final phone = (data['phoneNumber'] ?? '').toString().toLowerCase();
+    final role = (data['role'] ?? '').toString().toLowerCase();
     return name.contains(q) ||
         inmateNo.contains(q) ||
         accountNo.contains(q) ||
-        receiptRef.contains(q);
+        receiptRef.contains(q) ||
+        email.contains(q) ||
+        phone.contains(q) ||
+        role.contains(q);
   }
 
   Widget _buildStatColumn(String label, String value, Color valueColor) {
@@ -72,7 +81,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           value,
           style: TextStyle(
             color: valueColor,
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -160,7 +169,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
     String existingSignatureBase64 =
         (existing['signatureBase64'] ?? '').toString();
     String thumbprintStatus =
-        (existing['thumbprintStatus'] ?? 'OPTIONAL_HOOK_NO_HARDWARE').toString();
+        (existing['thumbprintStatus'] ?? 'OPTIONAL_HOOK_NO_HARDWARE')
+            .toString();
     String thumbprintBase64 = (existing['thumbprintBase64'] ?? '').toString();
     bool isSaving = false;
 
@@ -232,7 +242,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ),
                       items: stationsOnly
                           .map(
-                            (s) => DropdownMenuItem(value: s, child: Text(s)),
+                            (s) =>
+                                DropdownMenuItem(value: s, child: Text(s)),
                           )
                           .toList(),
                       onChanged: isSaving
@@ -282,21 +293,24 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: originController,
-                      decoration:
-                          const InputDecoration(labelText: 'District / Origin'),
+                      decoration: const InputDecoration(
+                        labelText: 'District / Origin',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: nextOfKinController,
-                      decoration:
-                          const InputDecoration(labelText: 'Next of Kin'),
+                      decoration: const InputDecoration(
+                        labelText: 'Next of Kin',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: relativeContactController,
                       keyboardType: TextInputType.phone,
-                      decoration:
-                          const InputDecoration(labelText: 'Relative Contact'),
+                      decoration: const InputDecoration(
+                        labelText: 'Relative Contact',
+                      ),
                     ),
                     const Divider(height: 24),
                     const Text(
@@ -309,8 +323,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ElevatedButton.icon(
                           onPressed: isSaving
                               ? null
-                              : () =>
-                                  pickPhoto(ImageSource.camera, setModalState),
+                              : () => pickPhoto(
+                                    ImageSource.camera,
+                                    setModalState,
+                                  ),
                           icon: const Icon(Icons.camera_alt),
                           label: const Text('Camera'),
                         ),
@@ -318,9 +334,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         OutlinedButton.icon(
                           onPressed: isSaving
                               ? null
-                              : () =>
-                                  pickPhoto(ImageSource.gallery, setModalState),
-                          icon: const Icon(Icons.photo_library, color: _maroon),
+                              : () => pickPhoto(
+                                    ImageSource.gallery,
+                                    setModalState,
+                                  ),
+                          icon: const Icon(
+                            Icons.photo_library,
+                            color: _maroon,
+                          ),
                           label: const Text(
                             'Gallery',
                             style: TextStyle(color: _maroon),
@@ -350,7 +371,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     else
                       const Text(
                         'No prisoner photo attached yet.',
-                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.black54,
+                        ),
                       ),
                     const SizedBox(height: 16),
                     const Text(
@@ -405,12 +429,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFF9FA),
                         borderRadius: BorderRadius.circular(8),
-                        border:
-                            Border.all(color: _maroon.withValues(alpha: 0.25)),
+                        border: Border.all(
+                          color: _maroon.withValues(alpha: 0.25),
+                        ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.fingerprint, color: _maroon, size: 28),
+                          const Icon(
+                            Icons.fingerprint,
+                            color: _maroon,
+                            size: 28,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
@@ -439,12 +468,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const SizedBox(height: 16),
                     isSaving
                         ? const Center(
-                            child: CircularProgressIndicator(color: _maroon),
+                            child: CircularProgressIndicator(
+                              color: _maroon,
+                            ),
                           )
                         : ElevatedButton.icon(
                             onPressed: () async {
-                              final inmateNo =
-                                  inmateNoController.text.trim().toUpperCase();
+                              final inmateNo = inmateNoController.text
+                                  .trim()
+                                  .toUpperCase();
                               final fullName = fullNameController.text.trim();
 
                               if (inmateNo.isEmpty || fullName.isEmpty) {
@@ -461,11 +493,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
                               setModalState(() => isSaving = true);
                               try {
-                                String finalSignature = existingSignatureBase64;
+                                String finalSignature =
+                                    existingSignatureBase64;
                                 if (signatureController.isNotEmpty) {
                                   final sigBytes =
                                       await signatureController.toPngBytes();
-                                  if (sigBytes != null && sigBytes.isNotEmpty) {
+                                  if (sigBytes != null &&
+                                      sigBytes.isNotEmpty) {
                                     finalSignature = base64Encode(sigBytes);
                                   }
                                 }
@@ -480,7 +514,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                   'age': ageController.text.trim(),
                                   'offence': offenceController.text.trim(),
                                   'origin': originController.text.trim(),
-                                  'nextOfKin': nextOfKinController.text.trim(),
+                                  'nextOfKin':
+                                      nextOfKinController.text.trim(),
                                   'relativeContact':
                                       relativeContactController.text.trim(),
                                   'photoBase64': photoBase64,
@@ -498,7 +533,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                 await FirebaseFirestore.instance
                                     .collection('inmates')
                                     .doc(inmateNo)
-                                    .set(payload, SetOptions(merge: true));
+                                    .set(
+                                      payload,
+                                      SetOptions(merge: true),
+                                    );
 
                                 if (!context.mounted) return;
                                 Navigator.of(sheetContext).pop();
@@ -525,7 +563,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             },
                             icon: const Icon(Icons.save),
                             label: Text(
-                              isEditing ? 'SAVE CHANGES' : 'REGISTER PRISONER',
+                              isEditing
+                                  ? 'SAVE CHANGES'
+                                  : 'REGISTER PRISONER',
                             ),
                           ),
                   ],
@@ -546,6 +586,197 @@ class _AdminDashboardState extends State<AdminDashboard> {
     nextOfKinController.dispose();
     relativeContactController.dispose();
     signatureController.dispose();
+  }
+
+  Future<void> _openCanteenItemForm({
+    DocumentSnapshot? existingDoc,
+    Map<String, dynamic>? initialCatalogItem,
+  }) async {
+    final existing = existingDoc != null
+        ? _docMap(existingDoc)
+        : (initialCatalogItem ?? <String, dynamic>{});
+    final isEditingDoc = existingDoc != null;
+
+    final nameCtrl = TextEditingController(
+      text: (existing['name'] ?? '').toString(),
+    );
+    final priceCtrl = TextEditingController(
+      text: existing['price'] != null ? '${existing['price']}' : '',
+    );
+    String category =
+        (existing['category'] ?? 'Food & Ingredients').toString();
+    bool isAvailable = (existing['available'] ?? true) == true;
+    bool isSaving = false;
+
+    const categories = [
+      'Food & Ingredients',
+      'Personal Care',
+      'Soaps & Cleaning',
+      'Oral Care',
+      'Clothing & Footwear',
+      'Kitchenware & Household',
+      'Stationery & Misc',
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                top: 20,
+                left: 16,
+                right: 16,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isEditingDoc
+                        ? 'Edit Canteen Item'
+                        : (initialCatalogItem != null
+                            ? 'Customize Catalog Item'
+                            : 'Add New Canteen Item'),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: _maroon,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Item Name *',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: categories.contains(category)
+                        ? category
+                        : categories.first,
+                    decoration: const InputDecoration(
+                      labelText: 'Category',
+                    ),
+                    items: categories
+                        .map(
+                          (c) => DropdownMenuItem(value: c, child: Text(c)),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setModalState(() => category = val);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Price (UGX) *',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    title: const Text('Available for Booking'),
+                    value: isAvailable,
+                    activeTrackColor: _maroon,
+                    onChanged: (val) =>
+                        setModalState(() => isAvailable = val),
+                  ),
+                  const SizedBox(height: 12),
+                  isSaving
+                      ? const Center(
+                          child: CircularProgressIndicator(color: _maroon),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: () async {
+                            final name = nameCtrl.text.trim();
+                            final price =
+                                double.tryParse(priceCtrl.text.trim());
+                            if (name.isEmpty ||
+                                price == null ||
+                                price <= 0) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Enter a valid item name and price.',
+                                  ),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                              return;
+                            }
+
+                            setModalState(() => isSaving = true);
+                            try {
+                              final payload = <String, dynamic>{
+                                'name': name,
+                                'category': category,
+                                'price': price,
+                                'available': isAvailable,
+                                'updatedAt': FieldValue.serverTimestamp(),
+                              };
+                              final col = FirebaseFirestore.instance
+                                  .collection('canteen_items');
+                              if (isEditingDoc) {
+                                await col
+                                    .doc(existingDoc.id)
+                                    .update(payload);
+                              } else {
+                                await col.add({
+                                  ...payload,
+                                  'createdAt': FieldValue.serverTimestamp(),
+                                });
+                              }
+                              if (!context.mounted) return;
+                              Navigator.of(sheetCtx).pop();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    isEditingDoc
+                                        ? 'Updated item "$name".'
+                                        : 'Saved item "$name".',
+                                  ),
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              setModalState(() => isSaving = false);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Item save failed: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.save),
+                          label: Text(
+                            isEditingDoc ? 'SAVE CHANGES' : 'SAVE ITEM',
+                          ),
+                        ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    nameCtrl.dispose();
+    priceCtrl.dispose();
   }
 
   Widget _buildBookingsTab() {
@@ -626,17 +857,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         final data = _docMap(doc);
                         final items = (data['items'] as List?) ?? const [];
                         final total =
-                            ((data['totalAmount'] as num?)?.toDouble() ?? 0.0);
-                        final status =
-                            (data['fulfillmentStatus'] ?? 'BOOKED').toString();
+                            ((data['totalAmount'] as num?)?.toDouble() ??
+                                0.0);
+                        final status = (data['fulfillmentStatus'] ?? 'BOOKED')
+                            .toString();
                         final receiptRef = (data['receiptRef'] ??
                                 PortalModels.generateReceiptRef(
                                   (data['inmateNo'] ?? doc.id).toString(),
                                 ))
                             .toString();
-                        final station =
-                            (data['prisonStation'] ?? 'Luzira Upper Prison')
-                                .toString();
+                        final station = (data['prisonStation'] ??
+                                'Luzira Upper Prison')
+                            .toString();
                         final createdAtLabel =
                             PortalModels.formatTimestamp(data['createdAt']);
 
@@ -663,7 +895,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                   16,
                                 ),
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       'Receipt / Ref: $receiptRef',
@@ -719,7 +952,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                       final map =
                                           entry is Map ? entry : const {};
                                       final itemPrice =
-                                          ((map['price'] as num?)?.toDouble() ??
+                                          ((map['price'] as num?)
+                                                  ?.toDouble() ??
                                               0.0);
                                       return Text(
                                         '• ${map['name'] ?? ''} x${map['qty'] ?? 1} (${_formatUgx(itemPrice)})',
@@ -778,7 +1012,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Registered Prisoners (${docs.length})',
+                    'Inmate Directory (${docs.length})',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       color: _maroon,
@@ -808,10 +1042,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         final bioStatus = (data['thumbprintStatus'] ??
                                 'OPTIONAL_HOOK_NO_HARDWARE')
                             .toString();
-                        final station =
-                            (data['prisonStation'] ?? 'Luzira Upper Prison')
-                                .toString();
-                        final accountNo = (data['accountNo'] ?? '').toString();
+                        final station = (data['prisonStation'] ??
+                                'Luzira Upper Prison')
+                            .toString();
+                        final accountNo =
+                            (data['accountNo'] ?? '').toString();
 
                         return Card(
                           elevation: 2,
@@ -844,6 +1079,285 @@ class _AdminDashboardState extends State<AdminDashboard> {
         );
       },
     );
+  }
+
+  Widget _buildUsersAndVisitorsTab() {
+    final usersStream = FirebaseFirestore.instance
+        .collection('users')
+        .orderBy('fullName')
+        .snapshots();
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: usersStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: _maroon),
+          );
+        }
+
+        final docs = snapshot.data!.docs.where((doc) {
+          final data = _docMap(doc);
+          return _matchesSearch(data, doc.id);
+        }).toList();
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Registered Users & Visitors (${docs.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _maroon,
+                      fontSize: 15,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: docs.isEmpty
+                  ? const Center(
+                      child: Text('No registered users or visitors found.'),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: docs.length,
+                      itemBuilder: (context, index) {
+                        final data = _docMap(docs[index]);
+                        final role =
+                            (data['role'] ?? 'visitor').toString();
+                        final photoB64 =
+                            (data['photoBase64'] ?? '').toString();
+
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor:
+                                  _maroon.withValues(alpha: 0.12),
+                              backgroundImage: photoB64.isNotEmpty
+                                  ? MemoryImage(base64Decode(photoB64))
+                                  : null,
+                              child: photoB64.isEmpty
+                                  ? const Icon(
+                                      Icons.person,
+                                      color: _maroon,
+                                    )
+                                  : null,
+                            ),
+                            title: Text(
+                              (data['fullName'] ?? 'Unnamed User')
+                                  .toString(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: _maroon,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Role: $role • Phone: ${data['phoneNumber'] ?? 'N/A'}\nEmail: ${data['email'] ?? 'N/A'}',
+                            ),
+                            isThreeLine: true,
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCanteenItemsTab() {
+    final itemsStream = FirebaseFirestore.instance
+        .collection('canteen_items')
+        .orderBy('name')
+        .snapshots();
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: itemsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: _maroon),
+          );
+        }
+
+        final customDocs = snapshot.data!.docs.where((doc) {
+          return _matchesSearch(_docMap(doc), doc.id);
+        }).toList();
+
+        final baselineItems = PrisonCanteenCatalog.where((item) {
+          final q = _searchQuery.trim().toLowerCase();
+          if (q.isEmpty) return true;
+          return item['name'].toString().toLowerCase().contains(q) ||
+              item['category'].toString().toLowerCase().contains(q);
+        }).toList();
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Canteen Items (${customDocs.length} live • ${baselineItems.length} catalog)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _maroon,
+                      fontSize: 14,
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => _openCanteenItemForm(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Item'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  ...customDocs.map((doc) {
+                    final data = _docMap(doc);
+                    final price =
+                        ((data['price'] as num?)?.toDouble() ?? 0.0);
+                    final available = (data['available'] ?? true) == true;
+                    return Card(
+                      elevation: 2,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.storefront,
+                          color: _maroon,
+                        ),
+                        title: Text(
+                          (data['name'] ?? 'Item').toString(),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: _maroon,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${data['category'] ?? 'General'} • ${_formatUgx(price)} • ${available ? 'Available' : 'Unavailable'}',
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.edit, color: _maroon),
+                          tooltip: 'Edit Item',
+                          onPressed: () =>
+                              _openCanteenItemForm(existingDoc: doc),
+                        ),
+                      ),
+                    );
+                  }),
+                  if (baselineItems.isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        'Default Catalog Items (Tap Edit to save override)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black54,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    ...baselineItems.map((item) {
+                      final price =
+                          ((item['price'] as num?)?.toDouble() ?? 0.0);
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.inventory_2_outlined,
+                            color: Colors.black54,
+                          ),
+                          title: Text(item['name'].toString()),
+                          subtitle: Text(
+                            '${item['category']} • ${_formatUgx(price)}',
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.edit, color: _maroon),
+                            tooltip: 'Edit Catalog Item',
+                            onPressed: () => _openCanteenItemForm(
+                              initialCatalogItem: item,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionSelector() {
+    final tabs = [
+      (0, 'Bookings'),
+      (1, 'Inmates'),
+      (2, 'Users & Visitors'),
+      (3, 'Canteen Items'),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        children: tabs.map((tab) {
+          final idx = tab.$1;
+          final label = tab.$2;
+          return Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text(label),
+              selected: _selectedSection == idx,
+              selectedColor: _maroon,
+              labelStyle: TextStyle(
+                color: _selectedSection == idx
+                    ? Colors.white
+                    : Colors.black87,
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+              ),
+              onSelected: (_) => setState(() => _selectedSection = idx),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildCurrentSection() {
+    switch (_selectedSection) {
+      case 1:
+        return _buildPrisonersTab();
+      case 2:
+        return _buildUsersAndVisitorsTab();
+      case 3:
+        return _buildCanteenItemsTab();
+      default:
+        return _buildBookingsTab();
+    }
   }
 
   @override
@@ -886,7 +1400,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
-                    'ADMINISTRATION — BOOKINGS & PRISONER RECORDS',
+                    'ADMINISTRATION — DIRECTORY, USERS & ITEMS',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
@@ -908,7 +1422,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     onChanged: (val) => setState(() => _searchQuery = val),
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'Search name, inmate ID, account, ref...',
+                      hintText: 'Search name, ID, email, item, ref...',
                       prefixIcon: const Icon(Icons.search, size: 20),
                       suffixIcon: _searchQuery.isEmpty
                           ? null
@@ -929,8 +1443,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     isExpanded: true,
                     decoration: const InputDecoration(
                       isDense: true,
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
                     ),
                     items: PortalModels.prisonStations
                         .map(
@@ -954,45 +1470,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Center(child: Text('Bookings Overview')),
-                    selected: _selectedSection == 0,
-                    selectedColor: _maroon,
-                    labelStyle: TextStyle(
-                      color:
-                          _selectedSection == 0 ? Colors.white : Colors.black87,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    onSelected: (_) => setState(() => _selectedSection = 0),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Center(child: Text('Prisoners Registry')),
-                    selected: _selectedSection == 1,
-                    selectedColor: _maroon,
-                    labelStyle: TextStyle(
-                      color:
-                          _selectedSection == 1 ? Colors.white : Colors.black87,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    onSelected: (_) => setState(() => _selectedSection = 1),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _selectedSection == 0
-                ? _buildBookingsTab()
-                : _buildPrisonersTab(),
-          ),
+          _buildSectionSelector(),
+          Expanded(child: _buildCurrentSection()),
         ],
       ),
     );
