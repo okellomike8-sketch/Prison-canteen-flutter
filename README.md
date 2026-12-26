@@ -1,3 +1,4 @@
+cd
 # my_mobile_app
 
 A Flutter mobile application with a Firebase backend (database and authentication).
