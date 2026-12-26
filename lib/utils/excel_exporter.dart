@@ -9,8 +9,9 @@ class ExcelExporter {
   static final DateFormat _dateFmt = DateFormat('yyyy-MM-dd HH:mm');
 
   static String _escapeCsv(dynamic value) {
-    final text = (value ?? '').toString().replaceAll('"', '""');
-    return '"\$text"';
+    final raw = (value ?? '').toString();
+    final escaped = raw.replaceAll('"', '""');
+    return '"$escaped"';
   }
 
   static String _formatTs(dynamic ts) {
@@ -49,16 +50,18 @@ class ExcelExporter {
     }
 
     final bytes =
-        Uint8List.fromList(utf8.encode('\uFEFF\${buffer.toString()}'));
+        Uint8List.fromList(utf8.encode('\uFEFF${buffer.toString()}'));
     final file = XFile.fromData(
       bytes,
       mimeType: 'text/csv',
       name: fileName,
     );
-    await Share.shareXFiles(
-      [file],
-      subject: 'Transactions Export',
-      text: 'Exported transactions spreadsheet (\$fileName).',
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [file],
+        subject: 'Transactions Export',
+        text: 'Exported transactions spreadsheet ($fileName).',
+      ),
     );
   }
 
@@ -122,16 +125,18 @@ class ExcelExporter {
     );
 
     final bytes =
-        Uint8List.fromList(utf8.encode('\uFEFF\${buffer.toString()}'));
+        Uint8List.fromList(utf8.encode('\uFEFF${buffer.toString()}'));
     final file = XFile.fromData(
       bytes,
       mimeType: 'text/csv',
       name: fileName,
     );
-    await Share.shareXFiles(
-      [file],
-      subject: 'Financial Statement Export',
-      text: '$title ($fileName)',
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [file],
+        subject: 'Financial Statement Export',
+        text: '$title ($fileName)',
+      ),
     );
   }
 }
