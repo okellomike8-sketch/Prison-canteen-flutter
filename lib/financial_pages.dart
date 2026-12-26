@@ -1,7 +1,6 @@
-
-
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+
 import 'canteen_catalog.dart';
 
 // ==========================================
@@ -82,7 +81,9 @@ class _NewTransactionPageState extends State<NewTransactionPage> {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Insufficient funds! Balance: UGX ${currentBalance.toStringAsFixed(0)}'),
+                content: Text(
+                  'Insufficient funds! Balance: UGX ${currentBalance.toStringAsFixed(0)}',
+                ),
                 backgroundColor: Colors.red,
               ),
             );
@@ -109,7 +110,9 @@ class _NewTransactionPageState extends State<NewTransactionPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     } finally {
       if (mounted) setState(() => isLoading = false);
@@ -119,32 +122,80 @@ class _NewTransactionPageState extends State<NewTransactionPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New Inmate Transaction'), backgroundColor: Colors.blue, foregroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text('New Inmate Transaction'),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
-            TextField(controller: inmateIdController, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Inmate ID', border: OutlineInputBorder(), prefixIcon: Icon(Icons.badge))),
+            TextField(
+              controller: inmateIdController,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Inmate ID',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.badge),
+              ),
+            ),
             const SizedBox(height: 15),
             DropdownButtonFormField<String>(
-              value: selectedType,
-              decoration: const InputDecoration(labelText: 'Transaction Type', border: OutlineInputBorder(), prefixIcon: Icon(Icons.swap_horiz)),
-              items: ['Deposit (Trust Fund)', 'Withdrawal (Commissary)', 'Court Fine', 'Restitution', 'Medical Copay']
-                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                  .toList(),
+              initialValue: selectedType,
+              decoration: const InputDecoration(
+                labelText: 'Transaction Type',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.swap_horiz),
+              ),
+              items:
+                  [
+                        'Deposit (Trust Fund)',
+                        'Withdrawal (Commissary)',
+                        'Court Fine',
+                        'Restitution',
+                        'Medical Copay',
+                      ]
+                      .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                      .toList(),
               onChanged: (val) => setState(() => selectedType = val),
             ),
             const SizedBox(height: 15),
-            TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (UGX)', border: OutlineInputBorder(), prefixIcon: Icon(Icons.money))),
+            TextField(
+              controller: amountController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Amount (UGX)',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.money),
+              ),
+            ),
             const SizedBox(height: 15),
-            TextField(controller: referenceController, decoration: const InputDecoration(labelText: 'Reference / Depositor Name', border: OutlineInputBorder(), prefixIcon: Icon(Icons.receipt_long))),
+            TextField(
+              controller: referenceController,
+              decoration: const InputDecoration(
+                labelText: 'Reference / Depositor Name',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.receipt_long),
+              ),
+            ),
             const SizedBox(height: 25),
             SizedBox(
               width: double.infinity,
               height: 50,
               child: isLoading
                   ? const Center(child: CircularProgressIndicator())
-                  : ElevatedButton.icon(onPressed: saveTransaction, icon: const Icon(Icons.save), label: const Text('RECORD TRANSACTION'), style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white)),
+                  : ElevatedButton.icon(
+                      onPressed: saveTransaction,
+                      icon: const Icon(Icons.save),
+                      label: const Text('RECORD TRANSACTION'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
             ),
           ],
         ),
@@ -165,8 +216,8 @@ class PrisonerBalancePage extends StatefulWidget {
 
 class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
   final searchController = TextEditingController();
-  String searchedId = "";
-  String inmateName = "";
+  String searchedId = '';
+  String inmateName = '';
   double currentBalance = 0.0;
   bool isLoading = false;
   bool hasSearched = false;
@@ -181,7 +232,9 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
   Future<void> searchInmateBalance() async {
     final queryId = searchController.text.trim().toUpperCase();
     if (queryId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter an Inmate ID')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter an Inmate ID')),
+      );
       return;
     }
 
@@ -189,15 +242,18 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
       isLoading = true;
       hasSearched = true;
       searchedId = queryId;
-      inmateName = "";
+      inmateName = '';
       currentBalance = 0.0;
       foundTransactions = [];
     });
 
     try {
-      final inmateDoc = await FirebaseFirestore.instance.collection('inmates').doc(searchedId).get();
+      final inmateDoc = await FirebaseFirestore.instance
+          .collection('inmates')
+          .doc(searchedId)
+          .get();
       if (inmateDoc.exists) {
-        inmateName = inmateDoc.data()?['fullName'] ?? '';
+        inmateName = (inmateDoc.data()?['fullName'] ?? '').toString();
       }
 
       final snapshot = await FirebaseFirestore.instance
@@ -221,7 +277,11 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
         });
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
@@ -230,7 +290,11 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Inmate Balance'), backgroundColor: Colors.blue, foregroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text('Inmate Balance'),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -241,13 +305,24 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
                   child: TextField(
                     controller: searchController,
                     textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(labelText: 'Enter Inmate ID (e.g., P001)', border: OutlineInputBorder(), prefixIcon: Icon(Icons.search)),
+                    decoration: const InputDecoration(
+                      labelText: 'Enter Inmate ID (e.g., P001)',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.search),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 ElevatedButton(
                   onPressed: isLoading ? null : searchInmateBalance,
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 18,
+                      horizontal: 20,
+                    ),
+                  ),
                   child: const Text('Check'),
                 ),
               ],
@@ -257,51 +332,98 @@ class _PrisonerBalancePageState extends State<PrisonerBalancePage> {
             if (!isLoading && hasSearched) ...[
               Card(
                 elevation: 4,
-                color: currentBalance >= 0 ? Colors.green.shade50 : Colors.red.shade50,
+                color: currentBalance >= 0
+                    ? Colors.green.shade50
+                    : Colors.red.shade50,
                 child: Padding(
                   padding: const EdgeInsets.all(20.0),
                   child: Column(
                     children: [
-                      Text(inmateName.isNotEmpty ? '$searchedId - $inmateName' : 'Inmate ID: $searchedId', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      Text(
+                        inmateName.isNotEmpty
+                            ? '$searchedId - $inmateName'
+                            : 'Inmate ID: $searchedId',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       const SizedBox(height: 10),
+                      Text(
+                        'Current Balance',
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      Text(
+                        'UGX ${currentBalance.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.bold,
+                          color: currentBalance >= 0
+                              ? Colors.green.shade800
+                              : Colors.red.shade800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Recent Transactions',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: foundTransactions.isEmpty
+                    ? const Center(child: Text('No transactions found.'))
+                    : ListView.builder(
+                        itemCount: foundTransactions.length,
+                        itemBuilder: (context, index) {
+                          final data =
+                              foundTransactions[index].data()
+                                  as Map<String, dynamic>;
+                          final isDeposit = (data['transactionType'] ?? '')
+                              .toString()
+                              .contains('Deposit');
+                          final amt = (data['amount'] ?? 0).toDouble();
+                          return ListTile(
+                            leading: Icon(
+                              isDeposit
+                                  ? Icons.arrow_downward
+                                  : Icons.arrow_upward,
+                              color: isDeposit ? Colors.green : Colors.red,
+                            ),
+                            title: Text(
+                              (data['transactionType'] ?? 'Unknown').toString(),
+                            ),
+                            subtitle: Text(
+                              'Ref: ${(data['reference'] ?? 'N/A').toString()}',
+                            ),
+                            trailing: Text(
+                              '${isDeposit ? '+' : '-'}UGX ${amt.toStringAsFixed(0)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: isDeposit ? Colors.green : Colors.red,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-Text('Current Balance', style: TextStyle(fontSize: 16, color: Colors.grey.shade700)),
-Text(
-'UGX ${currentBalance.toStringAsFixed(0)}',
-style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold, color: currentBalance >= 0 ? Colors.green.shade800 : Colors.red.shade800),
-),
-],
-),
-),
-),
-const SizedBox(height: 20),
-const Align(alignment: Alignment.centerLeft, child: Text('Recent Transactions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-const SizedBox(height: 10),
-Expanded(
-child: foundTransactions.isEmpty
-? const Center(child: Text('No transactions found.'))
-: ListView.builder(
-itemCount: foundTransactions.length,
-itemBuilder: (context, index) {
-final data = foundTransactions[index].data() as Map<String, dynamic>;
-final isDeposit = (data['transactionType'] ?? '').toString().contains('Deposit');
-final amt = (data['amount'] ?? 0).toDouble();
-return ListTile(
-leading: Icon(isDeposit ? Icons.arrow_downward : Icons.arrow_upward, color: isDeposit ? Colors.green : Colors.red),
-title: Text(data['transactionType'] ?? 'Unknown'),
-subtitle: Text('Ref: ${data['reference'] ?? 'N/A'}'),
-trailing: Text('${isDeposit ? '+' : '-'}UGX ${amt.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: isDeposit ? Colors.green : Colors.red)),
-);
-},
-),
-),
-],
-],
-),
-),
-);
-}
-}
 // ==========================================
 // 6. PRISON CANTEEN PAGE
 // ==========================================
@@ -396,7 +518,9 @@ class _CommissaryPageState extends State<CommissaryPage> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Insufficient balance (UGX ${balance.toStringAsFixed(0)})'),
+              content: Text(
+                'Insufficient balance (UGX ${balance.toStringAsFixed(0)})',
+              ),
               backgroundColor: Colors.red,
             ),
           );
@@ -428,7 +552,9 @@ class _CommissaryPageState extends State<CommissaryPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     } finally {
       if (mounted) setState(() => isProcessing = false);
@@ -516,7 +642,10 @@ class _CommissaryPageState extends State<CommissaryPage> {
                 final qty = cart[name] ?? 0;
 
                 return ListTile(
-                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  title: Text(
+                    name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   subtitle: Text('UGX ${price.toStringAsFixed(0)}'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -529,7 +658,10 @@ class _CommissaryPageState extends State<CommissaryPage> {
                       ),
                       Text('$qty', style: const TextStyle(fontSize: 16)),
                       IconButton(
-                        icon: const Icon(Icons.add_circle_outline, color: Colors.blue),
+                        icon: const Icon(
+                          Icons.add_circle_outline,
+                          color: Colors.blue,
+                        ),
                         onPressed: () => setState(() => cart[name] = qty + 1),
                       ),
                     ],
@@ -546,7 +678,10 @@ class _CommissaryPageState extends State<CommissaryPage> {
               children: [
                 Text(
                   'Total: UGX ${totalAmount.toStringAsFixed(0)}',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 ElevatedButton.icon(
                   onPressed: isProcessing ? null : checkoutCommissary,
@@ -567,8 +702,6 @@ class _CommissaryPageState extends State<CommissaryPage> {
 }
 
 // ==========================================
-
-// ==========================================
 // 7. TRANSACTION HISTORY PAGE
 // ==========================================
 class TransactionHistoryPage extends StatelessWidget {
@@ -577,38 +710,62 @@ class TransactionHistoryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Transaction History'), backgroundColor: Colors.blue, foregroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text('Transaction History'),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+      ),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('inmate_transactions')
             .orderBy('timestamp', descending: true)
             .snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.hasError) return Center(child: Text('Error: ${snapshot.error}'));
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           final docs = snapshot.data!.docs;
-          if (docs.isEmpty) return const Center(child: Text('No transactions recorded yet.'));
+          if (docs.isEmpty) {
+            return const Center(child: Text('No transactions recorded yet.'));
+          }
 
           return ListView.separated(
             itemCount: docs.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final data = docs[index].data() as Map<String, dynamic>;
-              final isDeposit = (data['transactionType'] ?? '').toString().contains('Deposit');
+              final isDeposit = (data['transactionType'] ?? '')
+                  .toString()
+                  .contains('Deposit');
               final amount = (data['amount'] ?? 0).toDouble();
 
               return ListTile(
                 leading: CircleAvatar(
-                  backgroundColor: isDeposit ? Colors.green.shade100 : Colors.red.shade100,
-                  child: Icon(isDeposit ? Icons.arrow_downward : Icons.arrow_upward, color: isDeposit ? Colors.green : Colors.red),
+                  backgroundColor: isDeposit
+                      ? Colors.green.shade100
+                      : Colors.red.shade100,
+                  child: Icon(
+                    isDeposit ? Icons.arrow_downward : Icons.arrow_upward,
+                    color: isDeposit ? Colors.green : Colors.red,
+                  ),
                 ),
-                title: Text('${data['inmateId']} • ${data['transactionType']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text('Ref: ${data['reference'] ?? 'N/A'}'),
+                title: Text(
+                  '${data['inmateId'] ?? 'N/A'} • ${data['transactionType'] ?? 'Unknown'}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text('Ref: ${(data['reference'] ?? 'N/A').toString()}'),
                 trailing: Text(
                   '${isDeposit ? '+' : '-'}UGX ${amount.toStringAsFixed(0)}',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isDeposit ? Colors.green.shade800 : Colors.red.shade800),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: isDeposit
+                        ? Colors.green.shade800
+                        : Colors.red.shade800,
+                  ),
                 ),
               );
             },
@@ -628,12 +785,22 @@ class ReportsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Financial Reports'), backgroundColor: Colors.blue, foregroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text('Financial Reports'),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+      ),
       body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('inmate_transactions').snapshots(),
+        stream: FirebaseFirestore.instance
+            .collection('inmate_transactions')
+            .snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.hasError) return Center(child: Text('Error: ${snapshot.error}'));
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
           double totalDeposits = 0.0;
           double totalWithdrawals = 0.0;
@@ -645,55 +812,76 @@ class ReportsPage extends StatelessWidget {
             final type = (data['transactionType'] ?? '').toString();
             if (type.contains('Deposit')) {
               totalDeposits += amt;
+            } else {
+              totalWithdrawals += amt;
+            }
+          }
+          final netTrustBalance = totalDeposits - totalWithdrawals;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildReportCard('Total Deposits', totalDeposits, Colors.green),
+                const SizedBox(height: 12),
+                _buildReportCard(
+                  'Total Withdrawals & Fines',
+                  totalWithdrawals,
+                  Colors.red,
+                ),
+                const SizedBox(height: 12),
+                _buildReportCard(
+                  'Net Prison Trust Balance',
+                  netTrustBalance,
+                  Colors.blue,
+                ),
+                const SizedBox(height: 20),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.receipt, color: Colors.blue),
+                    title: const Text('Total Recorded Transactions'),
+                    trailing: Text(
+                      '$transactionCount',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 
-} else {
-totalWithdrawals += amt;
-}
-}
-final netTrustBalance = totalDeposits - totalWithdrawals;
-return SingleChildScrollView(
-padding: const EdgeInsets.all(16.0),
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.stretch,
-children: [
-_buildReportCard('Total Deposits', totalDeposits, Colors.green),
-const SizedBox(height: 12),
-_buildReportCard('Total Withdrawals & Fines', totalWithdrawals, Colors.red),
-const SizedBox(height: 12),
-_buildReportCard('Net Prison Trust Balance', netTrustBalance, Colors.blue),
-const SizedBox(height: 20),
-Card(
-child: ListTile(
-leading: const Icon(Icons.receipt, color: Colors.blue),
-title: const Text('Total Recorded Transactions'),
-trailing: Text('$transactionCount', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-),
-),
-],
-),
-);
-},
-),
-);
-}
-Widget _buildReportCard(String title, double amount, MaterialColor color) {
-return Card(
-color: color.shade50,
-elevation: 3,
-child: Padding(
-padding: const EdgeInsets.all(20.0),
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-children: [
-Text(title, style: TextStyle(fontSize: 16, color: color.shade900)),
-const SizedBox(height: 8),
-Text(
-'UGX ${amount.toStringAsFixed(0)}',
-style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: color.shade800),
-),
-],
-),
-),
-);
-}
+  Widget _buildReportCard(String title, double amount, MaterialColor color) {
+    return Card(
+      color: color.shade50,
+      elevation: 3,
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(fontSize: 16, color: color.shade900),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'UGX ${amount.toStringAsFixed(0)}',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+                color: color.shade800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
