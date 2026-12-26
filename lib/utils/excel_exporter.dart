@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -21,7 +21,7 @@ class ExcelExporter {
   }
 
   static Future<void> exportTransactionsCsv({
-    required List> rows,
+    required List<Map<String, dynamic>> rows,
     String fileName = 'inmate_transactions.csv',
   }) async {
     final buffer = StringBuffer();
@@ -67,7 +67,7 @@ class ExcelExporter {
 
   static Future<void> exportStatementCsv({
     required String title,
-    required List> rows,
+    required List<Map<String, dynamic>> rows,
     String fileName = 'financial_statement.csv',
   }) async {
     final buffer = StringBuffer();
