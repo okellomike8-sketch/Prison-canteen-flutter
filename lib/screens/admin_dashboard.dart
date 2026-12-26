@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -10,20 +10,20 @@ import 'package:signature/signature.dart';
 
 import '../models/portal_models.dart';
 
-class CanteenManagerDashboard extends StatefulWidget {
-  const CanteenManagerDashboard({super.key});
+class AdminDashboard extends StatefulWidget {
+  const AdminDashboard({super.key});
 
   @override
-  State<CanteenManagerDashboard> createState() =>
-      _CanteenManagerDashboardState();
+  State<AdminDashboard> createState() => _AdminDashboardState();
 }
 
-class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
+class _AdminDashboardState extends State<AdminDashboard> {
   static const Color _maroon = Color(0xFF7A001E);
-  final NumberFormat _currencyFormat = NumberFormat('#,##0', 'en_US');
+  static final NumberFormat _currencyFormat = NumberFormat('#,##0', 'en_US');
   final ImagePicker _picker = ImagePicker();
   final TextEditingController _searchController = TextEditingController();
 
+  int _selectedSection = 0; // 0 = Bookings, 1 = Prisoners
   String _selectedStation = 'All Stations';
   String _searchQuery = '';
 
@@ -49,30 +49,149 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
   bool _matchesSearch(Map<String, dynamic> data, String fallbackId) {
     final q = _searchQuery.trim().toLowerCase();
     if (q.isEmpty) return true;
-    final name = (data['prisonerName'] ?? '').toString().toLowerCase();
-    final buyer = (data['purchaserName'] ?? '').toString().toLowerCase();
+    final name =
+        '${data['fullName'] ?? ''} ${data['prisonerName'] ?? ''}'.toLowerCase();
     final inmateNo = '${data['inmateNo'] ?? ''} $fallbackId'.toLowerCase();
+    final accountNo = (data['accountNo'] ?? '').toString().toLowerCase();
     final receiptRef = (data['receiptRef'] ?? '').toString().toLowerCase();
     return name.contains(q) ||
-        buyer.contains(q) ||
         inmateNo.contains(q) ||
+        accountNo.contains(q) ||
         receiptRef.contains(q);
   }
 
-  Future<void> _openFulfillmentSheet(
-    BuildContext context,
-    DocumentSnapshot bookingDoc,
-  ) async {
-    final data = _docMap(bookingDoc);
+  Widget _buildStatColumn(String label, String value, Color valueColor) {
+    return Column(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white70, fontSize: 11),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            color: valueColor,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPrisonerAvatar(Map<String, dynamic> prisoner) {
+    final rawBase64 = (prisoner['photoBase64'] ?? '').toString();
+    if (rawBase64.isNotEmpty) {
+      try {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(
+            base64Decode(rawBase64),
+            width: 56,
+            height: 68,
+            fit: BoxFit.cover,
+          ),
+        );
+      } catch (_) {}
+    }
+
+    return Container(
+      width: 56,
+      height: 68,
+      decoration: BoxDecoration(
+        color: _maroon.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _maroon.withValues(alpha: 0.3)),
+      ),
+      child: const Icon(Icons.person, color: _maroon, size: 30),
+    );
+  }
+
+  Future<void> _openPrisonerForm({
+    DocumentSnapshot? existingDoc,
+  }) async {
+    final existing =
+        existingDoc != null ? _docMap(existingDoc) : <String, dynamic>{};
+    final isEditing = existingDoc != null;
+
+    String stationValue =
+        (existing['prisonStation'] ?? 'Luzira Upper Prison').toString();
+    if (stationValue == 'All Stations') {
+      stationValue = 'Luzira Upper Prison';
+    }
+    final stationsOnly = PortalModels.prisonStations
+        .where((s) => s != 'All Stations')
+        .toList();
+
+    final inmateNoController = TextEditingController(
+      text: (existing['inmateNo'] ?? existingDoc?.id ?? '').toString(),
+    );
+    final accountNoController = TextEditingController(
+      text: (existing['accountNo'] ?? '').toString(),
+    );
+    final fullNameController = TextEditingController(
+      text: (existing['fullName'] ?? '').toString(),
+    );
+    final ageController = TextEditingController(
+      text: (existing['age'] ?? '').toString(),
+    );
+    final offenceController = TextEditingController(
+      text: (existing['offence'] ?? '').toString(),
+    );
+    final originController = TextEditingController(
+      text: (existing['origin'] ?? '').toString(),
+    );
+    final nextOfKinController = TextEditingController(
+      text: (existing['nextOfKin'] ?? '').toString(),
+    );
+    final relativeContactController = TextEditingController(
+      text: (existing['relativeContact'] ?? '').toString(),
+    );
+
     final signatureController = SignatureController(
-      penStrokeWidth: 4,
+      penStrokeWidth: 3.5,
       penColor: Colors.black,
       exportBackgroundColor: Colors.white,
     );
 
-    Uint8List? deliveryPhotoBytes;
-    String? deliveryPhotoBase64;
+    Uint8List? pickedPhotoBytes;
+    String photoBase64 = (existing['photoBase64'] ?? '').toString();
+    String existingSignatureBase64 =
+        (existing['signatureBase64'] ?? '').toString();
+    String thumbprintStatus =
+        (existing['thumbprintStatus'] ?? 'OPTIONAL_HOOK_NO_HARDWARE').toString();
+    String thumbprintBase64 = (existing['thumbprintBase64'] ?? '').toString();
     bool isSaving = false;
+
+    Future<void> pickPhoto(
+      ImageSource source,
+      void Function(void Function()) setModalState,
+    ) async {
+      try {
+        final XFile? photo = await _picker.pickImage(
+          source: source,
+          maxWidth: 640,
+          maxHeight: 640,
+          imageQuality: 75,
+        );
+        if (photo != null) {
+          final bytes = await photo.readAsBytes();
+          setModalState(() {
+            pickedPhotoBytes = bytes;
+            photoBase64 = base64Encode(bytes);
+          });
+        }
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Photo selection unavailable: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
 
     await showModalBottomSheet<void>(
       context: context,
@@ -95,25 +214,93 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Confirm Item Receipt',
-                      style: TextStyle(
+                    Text(
+                      isEditing
+                          ? 'Edit Prisoner Details'
+                          : 'Register New Prisoner',
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: _maroon,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Prisoner: ${data['prisonerName'] ?? 'N/A'} (${data['inmateNo'] ?? 'N/A'})',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: stationValue,
+                      decoration: const InputDecoration(
+                        labelText: 'Prison Station / Facility',
+                      ),
+                      items: stationsOnly
+                          .map(
+                            (s) => DropdownMenuItem(value: s, child: Text(s)),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setModalState(() => stationValue = val);
+                              }
+                            },
                     ),
-                    Text(
-                      'Purchaser: ${data['purchaserName'] ?? 'N/A'} (${data['purchaserPhone'] ?? 'N/A'})',
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: inmateNoController,
+                      enabled: !isEditing,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Inmate Number / ID *',
+                      ),
                     ),
-                    const Divider(height: 20),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: accountNoController,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Financial Account No (e.g. ACC-...)',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: fullNameController,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name *',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: ageController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Age'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: offenceController,
+                      decoration: const InputDecoration(labelText: 'Offence'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: originController,
+                      decoration:
+                          const InputDecoration(labelText: 'District / Origin'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: nextOfKinController,
+                      decoration:
+                          const InputDecoration(labelText: 'Next of Kin'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: relativeContactController,
+                      keyboardType: TextInputType.phone,
+                      decoration:
+                          const InputDecoration(labelText: 'Relative Contact'),
+                    ),
+                    const Divider(height: 24),
                     const Text(
-                      '1. Take Prisoner Photo on Receipt *',
+                      '1. Prisoner Photo (Camera or Gallery Fallback)',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
@@ -122,65 +309,57 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
                         ElevatedButton.icon(
                           onPressed: isSaving
                               ? null
-                              : () async {
-                                  try {
-                                    final XFile? photo = await _picker.pickImage(
-                                      source: ImageSource.camera,
-                                      maxWidth: 600,
-                                      maxHeight: 600,
-                                      imageQuality: 75,
-                                    );
-                                    if (photo != null) {
-                                      final bytes = await photo.readAsBytes();
-                                      setModalState(() {
-                                        deliveryPhotoBytes = bytes;
-                                        deliveryPhotoBase64 =
-                                            base64Encode(bytes);
-                                      });
-                                    }
-                                  } catch (e) {
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Camera capture failed: $e',
-                                        ),
-                                        backgroundColor: Colors.red,
-                                      ),
-                                    );
-                                  }
-                                },
+                              : () =>
+                                  pickPhoto(ImageSource.camera, setModalState),
                           icon: const Icon(Icons.camera_alt),
-                          label: const Text('Capture Photo'),
+                          label: const Text('Camera'),
                         ),
-                        const SizedBox(width: 12),
-                        if (deliveryPhotoBytes != null)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.memory(
-                              deliveryPhotoBytes!,
-                              width: 64,
-                              height: 64,
-                              fit: BoxFit.cover,
-                            ),
-                          )
-                        else
-                          const Expanded(
-                            child: Text(
-                              'No photo captured yet',
-                              style: TextStyle(color: Colors.red, fontSize: 12),
-                            ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: isSaving
+                              ? null
+                              : () =>
+                                  pickPhoto(ImageSource.gallery, setModalState),
+                          icon: const Icon(Icons.photo_library, color: _maroon),
+                          label: const Text(
+                            'Gallery',
+                            style: TextStyle(color: _maroon),
                           ),
+                        ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    if (pickedPhotoBytes != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          pickedPhotoBytes!,
+                          height: 110,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    else if (photoBase64.isNotEmpty)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          base64Decode(photoBase64),
+                          height: 110,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    else
+                      const Text(
+                        'No prisoner photo attached yet.',
+                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
                     const SizedBox(height: 16),
                     const Text(
-                      '2. Prisoner Signature *',
+                      '2. Prisoner Signature',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
                     Container(
-                      height: 150,
+                      height: 140,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         border: Border.all(color: Colors.grey.shade400),
@@ -191,42 +370,88 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
                         backgroundColor: Colors.white,
                       ),
                     ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: isSaving
-                            ? null
-                            : () => signatureController.clear(),
-                        child: const Text(
-                          'Clear Signature',
-                          style: TextStyle(color: _maroon),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          existingSignatureBase64.isNotEmpty &&
+                                  signatureController.isEmpty
+                              ? 'Saved signature on file (draw to replace)'
+                              : 'Draw signature in box above',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.black54,
+                          ),
                         ),
-                      ),
+                        TextButton(
+                          onPressed: isSaving
+                              ? null
+                              : () => signatureController.clear(),
+                          child: const Text(
+                            'Clear',
+                            style: TextStyle(color: _maroon),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
+                    const Text(
+                      '3. Thumbprint Biometric Hook (Non-Blocking)',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF9FA),
+                        borderRadius: BorderRadius.circular(8),
+                        border:
+                            Border.all(color: _maroon.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.fingerprint, color: _maroon, size: 28),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Status: $thumbprintStatus',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: isSaving
+                                ? null
+                                : () {
+                                    setModalState(() {
+                                      thumbprintStatus =
+                                          'QUEUED_FOR_SCANNER_SDK';
+                                      thumbprintBase64 = '';
+                                    });
+                                  },
+                            child: const Text(
+                              'Queue Hook',
+                              style: TextStyle(color: _maroon),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     isSaving
                         ? const Center(
                             child: CircularProgressIndicator(color: _maroon),
                           )
                         : ElevatedButton.icon(
                             onPressed: () async {
-                              if (deliveryPhotoBase64 == null ||
-                                  deliveryPhotoBase64!.isEmpty) {
+                              final inmateNo =
+                                  inmateNoController.text.trim().toUpperCase();
+                              final fullName = fullNameController.text.trim();
+
+                              if (inmateNo.isEmpty || fullName.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
-                                      'Prisoner delivery photo is required.',
-                                    ),
-                                    backgroundColor: Colors.red,
-                                  ),
-                                );
-                                return;
-                              }
-                              if (signatureController.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Prisoner signature is required.',
+                                      'Inmate Number and Full Name are required.',
                                     ),
                                     backgroundColor: Colors.red,
                                   ),
@@ -236,61 +461,53 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
 
                               setModalState(() => isSaving = true);
                               try {
-                                final sigBytes =
-                                    await signatureController.toPngBytes();
-                                if (sigBytes == null || sigBytes.isEmpty) {
-                                  throw Exception(
-                                    'Could not export signature image.',
-                                  );
+                                String finalSignature = existingSignatureBase64;
+                                if (signatureController.isNotEmpty) {
+                                  final sigBytes =
+                                      await signatureController.toPngBytes();
+                                  if (sigBytes != null && sigBytes.isNotEmpty) {
+                                    finalSignature = base64Encode(sigBytes);
+                                  }
                                 }
-                                final signatureBase64 = base64Encode(sigBytes);
-                                final existingRef =
-                                    (data['receiptRef'] ?? '').toString().trim();
-                                final receiptRef = existingRef.isNotEmpty
-                                    ? existingRef
-                                    : PortalModels.generateReceiptRef(
-                                        (data['inmateNo'] ?? bookingDoc.id)
-                                            .toString(),
-                                      );
+
+                                final payload = <String, dynamic>{
+                                  'prisonStation': stationValue,
+                                  'inmateNo': inmateNo,
+                                  'accountNo': accountNoController.text
+                                      .trim()
+                                      .toUpperCase(),
+                                  'fullName': fullName,
+                                  'age': ageController.text.trim(),
+                                  'offence': offenceController.text.trim(),
+                                  'origin': originController.text.trim(),
+                                  'nextOfKin': nextOfKinController.text.trim(),
+                                  'relativeContact':
+                                      relativeContactController.text.trim(),
+                                  'photoBase64': photoBase64,
+                                  'signatureBase64': finalSignature,
+                                  'thumbprintStatus': thumbprintStatus,
+                                  'thumbprintBase64': thumbprintBase64,
+                                  'updatedAt': FieldValue.serverTimestamp(),
+                                };
+
+                                if (!isEditing) {
+                                  payload['createdAt'] =
+                                      FieldValue.serverTimestamp();
+                                }
 
                                 await FirebaseFirestore.instance
-                                    .collection('canteen_bookings')
-                                    .doc(bookingDoc.id)
-                                    .update({
-                                  'fulfillmentStatus': 'DELIVERED',
-                                  'receiptRef': receiptRef,
-                                  'signatureBase64': signatureBase64,
-                                  'deliveryPhotoBase64': deliveryPhotoBase64,
-                                  'deliveredAt': FieldValue.serverTimestamp(),
-                                });
-
-                                final prisonerName =
-                                    (data['prisonerName'] ?? 'Prisoner')
-                                        .toString();
-                                final inmateNo =
-                                    (data['inmateNo'] ?? '').toString();
-
-                                await FirebaseFirestore.instance
-                                    .collection('notifications')
-                                    .add({
-                                  'recipientUid': data['purchaserUid'] ?? '',
-                                  'recipientPhone':
-                                      data['purchaserPhone'] ?? '',
-                                  'bookingId': bookingDoc.id,
-                                  'receiptRef': receiptRef,
-                                  'title': 'Canteen Items Delivered',
-                                  'message':
-                                      'Uganda Prisons Service ($receiptRef): Booked items for $prisonerName ($inmateNo) have been signed for and delivered.',
-                                  'read': false,
-                                  'createdAt': FieldValue.serverTimestamp(),
-                                });
+                                    .collection('inmates')
+                                    .doc(inmateNo)
+                                    .set(payload, SetOptions(merge: true));
 
                                 if (!context.mounted) return;
                                 Navigator.of(sheetContext).pop();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Delivery recorded ($receiptRef) and purchaser notified.',
+                                      isEditing
+                                          ? 'Prisoner details updated for $inmateNo.'
+                                          : 'Prisoner $fullName ($inmateNo) registered.',
                                     ),
                                     backgroundColor: Colors.green,
                                   ),
@@ -300,14 +517,16 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
                                 setModalState(() => isSaving = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Failed to save delivery: $e'),
+                                    content: Text('Save failed: $e'),
                                     backgroundColor: Colors.red,
                                   ),
                                 );
                               }
                             },
-                            icon: const Icon(Icons.verified),
-                            label: const Text('SAVE RECEIPT & NOTIFY BUYER'),
+                            icon: const Icon(Icons.save),
+                            label: Text(
+                              isEditing ? 'SAVE CHANGES' : 'REGISTER PRISONER',
+                            ),
                           ),
                   ],
                 ),
@@ -318,19 +537,320 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
       },
     );
 
+    inmateNoController.dispose();
+    accountNoController.dispose();
+    fullNameController.dispose();
+    ageController.dispose();
+    offenceController.dispose();
+    originController.dispose();
+    nextOfKinController.dispose();
+    relativeContactController.dispose();
     signatureController.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final itemsStream = FirebaseFirestore.instance
+  Widget _buildBookingsTab() {
+    final bookingsStream = FirebaseFirestore.instance
         .collection('canteen_bookings')
         .orderBy('createdAt', descending: true)
         .snapshots();
 
+    return StreamBuilder<QuerySnapshot>(
+      stream: bookingsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: _maroon),
+          );
+        }
+
+        final docs = snapshot.data!.docs.where((doc) {
+          final data = _docMap(doc);
+          return _matchesStation(data) && _matchesSearch(data, doc.id);
+        }).toList();
+
+        final totalBookings = docs.length;
+        final fulfilledCount = docs
+            .where((d) => _docMap(d)['fulfillmentStatus'] == 'DELIVERED')
+            .length;
+        final pendingCount = totalBookings - fulfilledCount;
+        final totalVolume = docs.fold<double>(
+          0.0,
+          (runningTotal, d) =>
+              runningTotal +
+              (((_docMap(d)['totalAmount'] as num?)?.toDouble()) ?? 0.0),
+        );
+
+        return Column(
+          children: [
+            Container(
+              width: double.infinity,
+              color: _maroon,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildStatColumn(
+                    'Bookings',
+                    '$totalBookings',
+                    Colors.white,
+                  ),
+                  _buildStatColumn(
+                    'Fulfilled',
+                    '$fulfilledCount',
+                    Colors.greenAccent.shade100,
+                  ),
+                  _buildStatColumn(
+                    'Pending',
+                    '$pendingCount',
+                    Colors.amber.shade200,
+                  ),
+                  _buildStatColumn(
+                    'Volume',
+                    _formatUgx(totalVolume),
+                    Colors.white,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: docs.isEmpty
+                  ? const Center(child: Text('No matching bookings found.'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: docs.length,
+                      itemBuilder: (context, index) {
+                        final doc = docs[index];
+                        final data = _docMap(doc);
+                        final items = (data['items'] as List?) ?? const [];
+                        final total =
+                            ((data['totalAmount'] as num?)?.toDouble() ?? 0.0);
+                        final status =
+                            (data['fulfillmentStatus'] ?? 'BOOKED').toString();
+                        final receiptRef = (data['receiptRef'] ??
+                                PortalModels.generateReceiptRef(
+                                  (data['inmateNo'] ?? doc.id).toString(),
+                                ))
+                            .toString();
+                        final station =
+                            (data['prisonStation'] ?? 'Luzira Upper Prison')
+                                .toString();
+                        final createdAtLabel =
+                            PortalModels.formatTimestamp(data['createdAt']);
+
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ExpansionTile(
+                            title: Text(
+                              '${data['prisonerName'] ?? 'Unknown'} (${data['inmateNo'] ?? ''})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: _maroon,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '$receiptRef • ${_formatUgx(total)} • $status\n$station • $createdAtLabel',
+                            ),
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  4,
+                                  16,
+                                  16,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Receipt / Ref: $receiptRef',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Text('Station: $station'),
+                                    Text('Recorded: $createdAtLabel'),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'PURCHASER DETAILS',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: _maroon,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Name: ${data['purchaserName'] ?? 'N/A'}',
+                                    ),
+                                    Text(
+                                      'Phone: ${data['purchaserPhone'] ?? 'N/A'}',
+                                    ),
+                                    Text(
+                                      'Gazetted Line: ${data['gazettedNumber'] ?? 'N/A'}',
+                                    ),
+                                    Text(
+                                      'Payment Status: ${data['paymentStatus'] ?? 'PAID'}',
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'PRISONER DETAILS',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: _maroon,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Name: ${data['prisonerName'] ?? 'N/A'}',
+                                    ),
+                                    Text(
+                                      'Inmate No: ${data['inmateNo'] ?? 'N/A'}',
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'BOOKED ITEMS',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: _maroon,
+                                      ),
+                                    ),
+                                    ...items.map((entry) {
+                                      final map =
+                                          entry is Map ? entry : const {};
+                                      final itemPrice =
+                                          ((map['price'] as num?)?.toDouble() ??
+                                              0.0);
+                                      return Text(
+                                        '• ${map['name'] ?? ''} x${map['qty'] ?? 1} (${_formatUgx(itemPrice)})',
+                                      );
+                                    }),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'Fulfillment Status: $status',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPrisonersTab() {
+    final inmatesStream = FirebaseFirestore.instance
+        .collection('inmates')
+        .orderBy('inmateNo')
+        .snapshots();
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: inmatesStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: _maroon),
+          );
+        }
+
+        final docs = snapshot.data!.docs.where((doc) {
+          final data = _docMap(doc);
+          return _matchesStation(data) && _matchesSearch(data, doc.id);
+        }).toList();
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Registered Prisoners (${docs.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _maroon,
+                      fontSize: 15,
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => _openPrisonerForm(),
+                    icon: const Icon(Icons.person_add),
+                    label: const Text('Register Prisoner'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: docs.isEmpty
+                  ? const Center(child: Text('No prisoners match filter.'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: docs.length,
+                      itemBuilder: (context, index) {
+                        final doc = docs[index];
+                        final data = _docMap(doc);
+                        final hasSig = (data['signatureBase64'] ?? '')
+                            .toString()
+                            .isNotEmpty;
+                        final bioStatus = (data['thumbprintStatus'] ??
+                                'OPTIONAL_HOOK_NO_HARDWARE')
+                            .toString();
+                        final station =
+                            (data['prisonStation'] ?? 'Luzira Upper Prison')
+                                .toString();
+                        final accountNo = (data['accountNo'] ?? '').toString();
+
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ListTile(
+                            leading: _buildPrisonerAvatar(data),
+                            title: Text(
+                              '${data['fullName'] ?? 'Unknown'} (${data['inmateNo'] ?? doc.id})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: _maroon,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '$station${accountNo.isNotEmpty ? ' • $accountNo' : ''}\nOffence: ${data['offence'] ?? 'N/A'} • Sig: ${hasSig ? 'Yes' : 'No'} • Bio: $bioStatus',
+                            ),
+                            isThreeLine: true,
+                            trailing: IconButton(
+                              icon: const Icon(Icons.edit, color: _maroon),
+                              tooltip: 'Edit Prisoner',
+                              onPressed: () =>
+                                  _openPrisonerForm(existingDoc: doc),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Canteen Manager'),
+        title: const Text('UPS Administration'),
         actions: [
           IconButton(
             icon: const Icon(Icons.logout),
@@ -344,7 +864,10 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
           Container(
             width: double.infinity,
             color: _maroon,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
             child: Row(
               children: [
                 Container(
@@ -355,15 +878,15 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
                   ),
                   child: Image.asset(
                     'assets/images/uganda-prisons.png',
-                    height: 34,
-                    width: 34,
+                    height: 36,
+                    width: 36,
                     fit: BoxFit.contain,
                   ),
                 ),
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
-                    'BOOKING RECORDS & DELIVERY CONFIRMATION',
+                    'ADMINISTRATION — BOOKINGS & PRISONER RECORDS',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
@@ -385,7 +908,7 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
                     onChanged: (val) => setState(() => _searchQuery = val),
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'Search prisoner, buyer, ID, ref...',
+                      hintText: 'Search name, inmate ID, account, ref...',
                       prefixIcon: const Icon(Icons.search, size: 20),
                       suffixIcon: _searchQuery.isEmpty
                           ? null
@@ -431,142 +954,44 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
               ],
             ),
           ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: itemsStream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(child: Text('Error: ${snapshot.error}'));
-                }
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: _maroon),
-                  );
-                }
-
-                final docs = snapshot.data!.docs.where((doc) {
-                  final data = _docMap(doc);
-                  return _matchesStation(data) && _matchesSearch(data, doc.id);
-                }).toList();
-
-                if (docs.isEmpty) {
-                  return const Center(child: Text('No canteen bookings found.'));
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: docs.length,
-                  itemBuilder: (context, index) {
-                    final doc = docs[index];
-                    final data = _docMap(doc);
-                    final isDelivered = data['fulfillmentStatus'] == 'DELIVERED';
-                    final rawItems = (data['items'] as List?) ?? const [];
-                    final total =
-                        ((data['totalAmount'] as num?)?.toDouble() ?? 0.0);
-                    final receiptRef = (data['receiptRef'] ??
-                            PortalModels.generateReceiptRef(
-                              (data['inmateNo'] ?? doc.id).toString(),
-                            ))
-                        .toString();
-                    final station =
-                        (data['prisonStation'] ?? 'Luzira Upper Prison')
-                            .toString();
-
-                    return Card(
-                      elevation: 3,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${data['prisonerName'] ?? 'Unknown'} (${data['inmateNo'] ?? ''})',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                      color: _maroon,
-                                    ),
-                                  ),
-                                ),
-                                Chip(
-                                  label: Text(
-                                    isDelivered ? 'DELIVERED' : 'BOOKED',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDelivered
-                                          ? Colors.green.shade900
-                                          : Colors.orange.shade900,
-                                    ),
-                                  ),
-                                  backgroundColor: isDelivered
-                                      ? Colors.green.shade100
-                                      : Colors.orange.shade100,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text('Ref: $receiptRef • $station'),
-                            Text(
-                              'Purchaser: ${data['purchaserName'] ?? 'N/A'} • ${data['purchaserPhone'] ?? 'N/A'}',
-                            ),
-                            Text(
-                              'Paid: ${_formatUgx(total)} (${data['paymentStatus'] ?? 'PAID'})',
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Items:',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            ...rawItems.map((entry) {
-                              final map = entry is Map ? entry : const {};
-                              return Text(
-                                '• ${map['name'] ?? ''} x${map['qty'] ?? 1}',
-                              );
-                            }),
-                            const SizedBox(height: 10),
-                            if (!isDelivered)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: ElevatedButton.icon(
-                                  onPressed: () =>
-                                      _openFulfillmentSheet(context, doc),
-                                  icon: const Icon(Icons.draw),
-                                  label: const Text('Sign & Photo Receipt'),
-                                ),
-                              )
-                            else
-                              const Row(
-                                children: [
-                                  Icon(
-                                    Icons.check_circle,
-                                    color: Colors.green,
-                                    size: 18,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Signed, photo captured & purchaser notified',
-                                    style: TextStyle(
-                                      color: Colors.green,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Bookings Overview')),
+                    selected: _selectedSection == 0,
+                    selectedColor: _maroon,
+                    labelStyle: TextStyle(
+                      color:
+                          _selectedSection == 0 ? Colors.white : Colors.black87,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    onSelected: (_) => setState(() => _selectedSection = 0),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Prisoners Registry')),
+                    selected: _selectedSection == 1,
+                    selectedColor: _maroon,
+                    labelStyle: TextStyle(
+                      color:
+                          _selectedSection == 1 ? Colors.white : Colors.black87,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    onSelected: (_) => setState(() => _selectedSection = 1),
+                  ),
+                ),
+              ],
             ),
+          ),
+          Expanded(
+            child: _selectedSection == 0
+                ? _buildBookingsTab()
+                : _buildPrisonersTab(),
           ),
         ],
       ),
