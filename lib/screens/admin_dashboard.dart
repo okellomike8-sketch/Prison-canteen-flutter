@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
 
 import '../canteen_catalog.dart';
+import '../utils/excel_exporter.dart';
 import '../models/portal_models.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -1470,10 +1471,54 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ],
             ),
           ),
-          _buildSectionSelector(),
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('inmate_transactions')
+                    .snapshots(),
+                builder: (context, txSnap) {
+                  final txRows = (txSnap.data?.docs ?? const [])
+                      .map((d) => Map<String, dynamic>.from(d.data() as Map))
+                      .toList();
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    color: const Color(0xFFFFF5F7),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: txRows.isEmpty
+                              ? null
+                              : () => ExcelExporter.exportTransactionsCsv(
+                                    rows: txRows,
+                                    fileName: 'admin_transactions.csv',
+                                  ),
+                          icon: const Icon(Icons.file_download, size: 18),
+                          label: Text('Export Transactions (${txRows.length})'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: txRows.isEmpty
+                              ? null
+                              : () => ExcelExporter.exportStatementCsv(
+                                    title: 'UPS Admin Financial Statement',
+                                    rows: txRows,
+                                    fileName: 'admin_financial_statement.csv',
+                                  ),
+                          icon: const Icon(Icons.table_view, size: 18),
+                          label: const Text('Export Statement'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              _buildSectionSelector(),
           Expanded(child: _buildCurrentSection()),
         ],
       ),
     );
   }
 }
+
