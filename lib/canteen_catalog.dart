@@ -1,8 +1,10 @@
+﻿// ignore_for_file: constant_identifier_names
+
 const List<Map<String, dynamic>> PrisonCanteenCatalog = [
   // Food Items & Ingredients
   {'category': 'Food & Ingredients', 'name': 'Azam (1Pkt)', 'price': 7500.0},
   {'category': 'Food & Ingredients', 'name': 'Cooking Oil (1Ltr)', 'price': 8600.0},
-  {'category': 'Food & Ingredients', 'name': 'Cooking Oil (½Ltr)', 'price': 4300.0},
+  {'category': 'Food & Ingredients', 'name': 'Cooking Oil (Â½Ltr)', 'price': 4300.0},
   {'category': 'Food & Ingredients', 'name': 'Sugar (Unsealed) (1Kg)', 'price': 3500.0},
   {'category': 'Food & Ingredients', 'name': 'Sugar (Sealed) (1Kg)', 'price': 4300.0},
   {'category': 'Food & Ingredients', 'name': 'Honey (1000g)', 'price': 30000.0},
@@ -150,4 +152,5 @@ const List<Map<String, dynamic>> PrisonCanteenCatalog = [
 {'category': 'Stationery & Misc', 'name': 'Counter Book (3 Quires)', 'price': 5000.0},
 {'category': 'Stationery & Misc', 'name': 'Counter Book (2 Quires)', 'price': 4500.0},
 ];
+
 
