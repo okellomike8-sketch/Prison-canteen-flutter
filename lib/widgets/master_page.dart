@@ -88,3 +88,4 @@ class MasterPage extends StatelessWidget {
     );
   }
 }
+
