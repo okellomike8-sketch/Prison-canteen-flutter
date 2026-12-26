@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 class MasterPage extends StatelessWidget {
   static const Color maroon = Color(0xFF7A001E);
@@ -48,7 +48,7 @@ class MasterPage extends StatelessWidget {
                     height: 36,
                     width: 36,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, _, __) => const Icon(
+                    errorBuilder: (_, _, _) => const Icon(
                       Icons.shield,
                       color: maroon,
                       size: 28,
@@ -88,4 +88,3 @@ class MasterPage extends StatelessWidget {
     );
   }
 }
-
