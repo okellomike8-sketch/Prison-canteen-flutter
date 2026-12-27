@@ -1,9 +1,12 @@
-﻿import 'dart:convert';
+import '../widgets/booking_notification_bar.dart';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../widgets/back_nav_helper.dart';
+import 'package:camera/camera.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
@@ -11,6 +14,7 @@ import 'package:signature/signature.dart';
 import '../canteen_catalog.dart';
 import '../utils/excel_exporter.dart';
 import '../models/portal_models.dart';
+import '../widgets/master_page.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -20,15 +24,162 @@ class AdminDashboard extends StatefulWidget {
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
+  final BookingNotificationController _adminNotificationController = BookingNotificationController();
+  String _ledgerSearchQuery = '';
+
   static const Color _maroon = Color(0xFF7A001E);
   static final NumberFormat _currencyFormat = NumberFormat('#,##0', 'en_US');
   final ImagePicker _picker = ImagePicker();
   final TextEditingController _searchController = TextEditingController();
 
-  // 0 = Bookings, 1 = Inmate Directory, 2 = Users & Visitors, 3 = Canteen Items
+  // 0 = Bookings, 1 = Inmate Directory, 2 = Users & Visitors, 3 = Canteen Items, 4 = Ledger
   int _selectedSection = 0;
   String _selectedStation = 'All Stations';
   String _searchQuery = '';
+  Uint8List? _recoveredPhotoBytes;
+  String _recoveredPhotoBase64 = '';
+  String? _editingInmateDocId;
+
+  Future<Uint8List?> _capturePhotoInApp(BuildContext hostContext) async {
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        if (!mounted) return null;
+        ScaffoldMessenger.of(hostContext).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 8),
+            content: Text('No camera found on this device.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return null;
+      }
+      final CameraDescription chosen = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => cameras.first,
+      );
+      final controller = CameraController(
+        chosen,
+        ResolutionPreset.medium,
+        enableAudio: false,
+      );
+      await controller.initialize();
+      if (!hostContext.mounted) {
+        await controller.dispose();
+        return null;
+      }
+      final XFile? captured = await showDialog<XFile?>(
+        context: hostContext,
+        barrierDismissible: false,
+        builder: (dialogCtx) {
+          bool isCapturing = false;
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) {
+              return AlertDialog(
+                title: const Text('Capture Prisoner Photo'),
+                content: SizedBox(
+                  width: 320,
+                  height: 360,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: CameraPreview(controller),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: isCapturing
+                        ? null
+                        : () => Navigator.of(dialogCtx).pop(null),
+                    child: const Text('Cancel'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: isCapturing
+                        ? null
+                        : () async {
+                            setDialogState(() => isCapturing = true);
+                            try {
+                              final file = await controller.takePicture();
+                              if (dialogCtx.mounted) {
+                                Navigator.of(dialogCtx).pop(file);
+                              }
+                            } catch (_) {
+                              if (dialogCtx.mounted) {
+                                Navigator.of(dialogCtx).pop(null);
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.camera_alt),
+                    label: Text(isCapturing ? 'Capturing...' : 'Snap Photo'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+      await controller.dispose();
+      if (captured == null) return null;
+      return await captured.readAsBytes();
+    } catch (e) {
+      if (!mounted) return null;
+      ScaffoldMessenger.of(hostContext).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text('In-app camera error: '),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkLostCameraPhoto());
+  }
+
+  Future<void> _checkLostCameraPhoto() async {
+    try {
+      final lost = await _picker.retrieveLostData();
+      if (!lost.isEmpty && lost.file != null) {
+        final bytes = await lost.file!.readAsBytes();
+        if (bytes.isEmpty) return;
+        final encoded = base64Encode(bytes);
+        if (!mounted) return;
+        setState(() {
+          _selectedSection = 1;
+          _recoveredPhotoBytes = bytes;
+          _recoveredPhotoBase64 = encoded;
+        });
+        // ignore: use_build_context_synchronously
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Recovered photo (${(bytes.length / 1024).toStringAsFixed(1)} KB). Opening Prisoner form...'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+        DocumentSnapshot? editSnap;
+        if (_editingInmateDocId != null && _editingInmateDocId!.trim().isNotEmpty) {
+          editSnap = await FirebaseFirestore.instance.collection('inmates').doc(_editingInmateDocId!.trim()).get();
+        }
+        if (!mounted) return;
+        await _openPrisonerForm(existingDoc: editSnap);
+        _editingInmateDocId = null;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      // ignore: use_build_context_synchronously
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not attach recovered photo: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -68,6 +219,58 @@ class _AdminDashboardState extends State<AdminDashboard> {
         email.contains(q) ||
         phone.contains(q) ||
         role.contains(q);
+  }
+
+  Future<void> _updateBookingStatus(
+    String docId,
+    String nextStatus, {
+    String? rejectionReason,
+  }) async {
+    final Map<String, dynamic> updates = {
+      'fulfillmentStatus': nextStatus,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (nextStatus == 'APPROVED' || nextStatus == 'PROCESSING') {
+      updates['paymentStatus'] = 'VERIFIED';
+      updates['verifiedAt'] = FieldValue.serverTimestamp();
+      updates['refundHold'] = false;
+    } else if (nextStatus == 'DELIVERED') {
+      updates['deliveredAt'] = FieldValue.serverTimestamp();
+      updates['refundHold'] = false;
+    } else if (nextStatus == 'REJECTED') {
+      updates['paymentStatus'] = 'HELD_FOR_REFUND';
+      updates['refundHold'] = true;
+      updates['refundConfirmed'] = false;
+      updates['rejectedAt'] = FieldValue.serverTimestamp();
+      if (rejectionReason != null && rejectionReason.trim().isNotEmpty) {
+        updates['rejectionReason'] = rejectionReason.trim();
+      }
+    }
+    final bookingRef = FirebaseFirestore.instance
+        .collection('canteen_bookings')
+        .doc(docId);
+    await bookingRef.update(updates);
+    if (nextStatus == 'DELIVERED') {
+      final snap = await bookingRef.get();
+      final bookingData = snap.data();
+      if (bookingData != null) {
+        await _recordDeliveryLedgerEntry(docId, bookingData);
+      }
+    }
+  }
+
+  // Triggered from held-refund booking actions
+  Future<void> _confirmBookingRefund(String docId) async {
+    await FirebaseFirestore.instance
+        .collection('canteen_bookings')
+        .doc(docId)
+        .update({
+      'paymentStatus': 'REFUNDED',
+      'refundHold': false,
+      'refundConfirmed': true,
+      'refundedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Widget _buildStatColumn(String label, String value, Color valueColor) {
@@ -124,6 +327,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final existing =
         existingDoc != null ? _docMap(existingDoc) : <String, dynamic>{};
     final isEditing = existingDoc != null;
+    _editingInmateDocId = isEditing ? existingDoc.id : null;
 
     String stationValue =
         (existing['prisonStation'] ?? 'Luzira Upper Prison').toString();
@@ -165,8 +369,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
       exportBackgroundColor: Colors.white,
     );
 
-    Uint8List? pickedPhotoBytes;
-    String photoBase64 = (existing['photoBase64'] ?? '').toString();
+    final matchesRecoveredEdit = isEditing && _editingInmateDocId != null && existingDoc.id == _editingInmateDocId;
+    Uint8List? pickedPhotoBytes = (!isEditing || matchesRecoveredEdit) ? _recoveredPhotoBytes : null;
+    String photoBase64 = ((!isEditing || matchesRecoveredEdit) && _recoveredPhotoBase64.isNotEmpty)
+        ? _recoveredPhotoBase64
+        : (existing['photoBase64'] ?? '').toString();
+    if (!isEditing || matchesRecoveredEdit) {
+      _recoveredPhotoBytes = null;
+      _recoveredPhotoBase64 = '';
+    }
     String existingSignatureBase64 =
         (existing['signatureBase64'] ?? '').toString();
     String thumbprintStatus =
@@ -177,27 +388,77 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
     Future<void> pickPhoto(
       ImageSource source,
-      void Function(void Function()) setModalState,
-    ) async {
+      void Function(void Function()) setModalState, {
+      bool fetchLatestFromDevice = false,
+    }) async {
       try {
-        final XFile? photo = await _picker.pickImage(
-          source: source,
-          maxWidth: 640,
-          maxHeight: 640,
-          imageQuality: 75,
-        );
-        if (photo != null) {
-          final bytes = await photo.readAsBytes();
+        if (fetchLatestFromDevice && existingDoc != null) {
+          final freshSnap = await FirebaseFirestore.instance
+              .collection('inmates')
+              .doc(existingDoc.id)
+              .get();
+          final freshData = freshSnap.data();
+          final savedB64 = (freshData?['photoBase64'] ?? '').toString();
+          if (savedB64.isNotEmpty) {
+            setModalState(() {
+              photoBase64 = savedB64;
+              pickedPhotoBytes = base64Decode(savedB64);
+            });
+            if (!mounted) return;
+            // ignore: use_build_context_synchronously
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Fetched saved photo from prisoner profile.'),
+                backgroundColor: Colors.green,
+              ),
+            );
+            return;
+          }
+        }
+
+        Uint8List? bytes;
+        if (source == ImageSource.camera) {
+          bytes = await _capturePhotoInApp(context);
+        } else {
+          XFile? photo = await _picker.pickImage(
+            source: source,
+            maxWidth: 640,
+            maxHeight: 640,
+            imageQuality: 75,
+            requestFullMetadata: false,
+          );
+          if (photo == null) {
+            final lost = await _picker.retrieveLostData();
+            if (!lost.isEmpty && lost.file != null) {
+              photo = lost.file;
+            }
+          }
+          if (photo != null) {
+            bytes = await photo.readAsBytes();
+          }
+        }
+        if (bytes != null && bytes.isNotEmpty) {
           setModalState(() {
+            final encoded = base64Encode(bytes!);
             pickedPhotoBytes = bytes;
-            photoBase64 = base64Encode(bytes);
+            photoBase64 = encoded;
           });
+        } else {
+          if (!mounted) return;
+          // ignore: use_build_context_synchronously
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No photo returned. Try Camera again or tap Fetch Photo.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
         }
       } catch (e) {
         if (!mounted) return;
+        // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Photo selection unavailable: $e'),
+            content: Text('Photo capture/fetch failed: $e'),
             backgroundColor: Colors.red,
           ),
         );
@@ -243,8 +504,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ),
                       items: stationsOnly
                           .map(
-                            (s) =>
-                                DropdownMenuItem(value: s, child: Text(s)),
+                            (s) => DropdownMenuItem(value: s, child: Text(s)),
                           )
                           .toList(),
                       onChanged: isSaving
@@ -269,7 +529,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       controller: accountNoController,
                       textCapitalization: TextCapitalization.characters,
                       decoration: const InputDecoration(
-                        labelText: 'Financial Account No (e.g. ACC-...)',
+                        labelText: 'Financial Account No (e.g. ACC-...) ',
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -315,11 +575,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     ),
                     const Divider(height: 24),
                     const Text(
-                      '1. Prisoner Photo (Camera or Gallery Fallback)',
+                      '1. Prisoner Photo (Camera, Gallery or Fetch)',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         ElevatedButton.icon(
                           onPressed: isSaving
@@ -331,7 +593,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           icon: const Icon(Icons.camera_alt),
                           label: const Text('Camera'),
                         ),
-                        const SizedBox(width: 8),
                         OutlinedButton.icon(
                           onPressed: isSaving
                               ? null
@@ -345,6 +606,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           ),
                           label: const Text(
                             'Gallery',
+                            style: TextStyle(color: _maroon),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: isSaving
+                              ? null
+                              : () => pickPhoto(
+                                    ImageSource.gallery,
+                                    setModalState,
+                                    fetchLatestFromDevice: true,
+                                  ),
+                          icon: const Icon(
+                            Icons.download,
+                            color: _maroon,
+                          ),
+                          label: const Text(
+                            'Fetch Photo',
                             style: TextStyle(color: _maroon),
                           ),
                         ),
@@ -526,23 +804,28 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                   'updatedAt': FieldValue.serverTimestamp(),
                                 };
 
-                                if (!isEditing) {
+                                if (!isEditing || matchesRecoveredEdit) {
                                   payload['createdAt'] =
                                       FieldValue.serverTimestamp();
                                 }
 
+                                final targetDocId = (isEditing && existingDoc.id.trim().isNotEmpty)
+                                    ? existingDoc.id
+                                    : inmateNo;
                                 await FirebaseFirestore.instance
                                     .collection('inmates')
-                                    .doc(inmateNo)
+                                    .doc(targetDocId)
                                     .set(
                                       payload,
                                       SetOptions(merge: true),
                                     );
 
                                 if (!context.mounted) return;
+                                _editingInmateDocId = null;
                                 Navigator.of(sheetContext).pop();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
+                duration: const Duration(seconds: 8),
                                     content: Text(
                                       isEditing
                                           ? 'Prisoner details updated for $inmateNo.'
@@ -556,6 +839,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                 setModalState(() => isSaving = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
+                duration: const Duration(seconds: 8),
                                     content: Text('Save failed: $e'),
                                     backgroundColor: Colors.red,
                                   ),
@@ -744,6 +1028,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               Navigator.of(sheetCtx).pop();
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
+                duration: const Duration(seconds: 8),
                                   content: Text(
                                     isEditingDoc
                                         ? 'Updated item "$name".'
@@ -757,6 +1042,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               setModalState(() => isSaving = false);
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
+                duration: const Duration(seconds: 8),
                                   content: Text('Item save failed: $e'),
                                   backgroundColor: Colors.red,
                                 ),
@@ -786,7 +1072,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         .orderBy('createdAt', descending: true)
         .snapshots();
 
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder(
       stream: bookingsStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -798,7 +1084,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           );
         }
 
-        final docs = snapshot.data!.docs.where((doc) {
+        final docs = (snapshot.data?.docs ?? const []).where((doc) {
           final data = _docMap(doc);
           return _matchesStation(data) && _matchesSearch(data, doc.id);
         }).toList();
@@ -926,6 +1212,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     ),
                                     Text(
                                       'Payment Status: ${data['paymentStatus'] ?? 'PAID'}',
+// Held refund button handled per booking row
                                     ),
                                     const SizedBox(height: 10),
                                     const Text(
@@ -961,6 +1248,62 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                       );
                                     }),
                                     const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (status == 'PENDING_VERIFICATION' ||
+                                            status == 'BOOKED')
+                                          ElevatedButton(
+                                            onPressed: () =>
+                                                _updateBookingStatus(
+                                                  doc.id,
+                                                  'APPROVED',
+                                                ),
+                                            child: const Text(
+                                              'Verify & Approve',
+                                            ),
+                                          ),
+                                        if (status == 'APPROVED')
+                                          ElevatedButton(
+                                            onPressed: () =>
+                                                _updateBookingStatus(
+                                                  doc.id,
+                                                  'PACKED',
+                                                ),
+                                            child: const Text('Mark Packed'),
+                                          ),
+                                        if (status == 'PACKED' ||
+                                            status == 'APPROVED')
+                                          ElevatedButton(
+                                            onPressed: () =>
+                                                _updateBookingStatus(
+                                                  doc.id,
+                                                  'DELIVERED',
+                                                ),
+                                            child: const Text(
+                                              'Mark Delivered',
+                                            ),
+                                          ),
+                                        if (status != 'DELIVERED' &&
+                                            status != 'REJECTED')
+                                          OutlinedButton(
+                                            onPressed: () =>
+                                                _updateBookingStatus(
+                                                  doc.id,
+                                                  'REJECTED',
+                                                ),
+                                            child: const Text('Reject'),
+),
+if ((data['paymentStatus'] == 'HELD_FOR_REFUND' || data['refundHold'] == true || status == 'REJECTED') && data['paymentStatus'] != 'REFUNDED')
+  ElevatedButton.icon(
+    onPressed: () => _confirmBookingRefund(doc.id),
+    icon: const Icon(Icons.currency_exchange, size: 16),
+    label: const Text('Confirm Refund'),
+  ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
                                     Text(
                                       'Fulfillment Status: $status',
                                       style: const TextStyle(
@@ -988,7 +1331,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         .orderBy('inmateNo')
         .snapshots();
 
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder(
       stream: inmatesStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -1000,7 +1343,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           );
         }
 
-        final docs = snapshot.data!.docs.where((doc) {
+        final docs = (snapshot.data?.docs ?? const []).where((doc) {
           final data = _docMap(doc);
           return _matchesStation(data) && _matchesSearch(data, doc.id);
         }).toList();
@@ -1088,7 +1431,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         .orderBy('fullName')
         .snapshots();
 
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder(
       stream: usersStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -1100,7 +1443,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           );
         }
 
-        final docs = snapshot.data!.docs.where((doc) {
+        final docs = (snapshot.data?.docs ?? const []).where((doc) {
           final data = _docMap(doc);
           return _matchesSearch(data, doc.id);
         }).toList();
@@ -1184,7 +1527,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         .orderBy('name')
         .snapshots();
 
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder(
       stream: itemsStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -1313,11 +1656,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Widget _buildSectionSelector() {
-    final tabs = [
-      (0, 'Bookings'),
-      (1, 'Inmates'),
-      (2, 'Users & Visitors'),
-      (3, 'Canteen Items'),
+    const tabs = <MapEntry<int, String>>[
+      MapEntry(0, 'Bookings'),
+      MapEntry(1, 'Inmates'),
+      MapEntry(2, 'Users & Visitors'),
+      MapEntry(3, 'Canteen Items'),
+      MapEntry(4, 'Ledger'),
     ];
 
     return SingleChildScrollView(
@@ -1325,8 +1669,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
         children: tabs.map((tab) {
-          final idx = tab.$1;
-          final label = tab.$2;
+          final idx = tab.key;
+          final label = tab.value;
           return Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ChoiceChip(
@@ -1356,6 +1700,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
         return _buildUsersAndVisitorsTab();
       case 3:
         return _buildCanteenItemsTab();
+      case 4:
+        return _buildDeliveryLedgerSection();
       default:
         return _buildBookingsTab();
     }
@@ -1363,162 +1709,330 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
+    return MasterPage(
+      title: 'UPS Administration',
+      subtitle: _selectedSection == 0
+          ? 'BOOKINGS & FULFILLMENT'
+          : _selectedSection == 1
+              ? 'PRISONERS REGISTRY & DIRECTORY'
+              : _selectedSection == 2
+                  ? 'USERS & VISITORS'
+                  : _selectedSection == 3
+                      ? 'CANTEEN ITEMS & PRICING'
+                      : 'DELIVERY & ACCOUNT LEDGER',
+      activeNavIndex: _selectedSection,
+      showSubBanner: false,
+      navItems: [
+        MasterNavItem(
+          label: 'Bookings',
+          icon: Icons.receipt_long,
+          onTap: () => setState(() => _selectedSection = 0),
+        ),
+        MasterNavItem(
+          label: 'Prisoners Registry',
+          icon: Icons.people_alt,
+          onTap: () => setState(() => _selectedSection = 1),
+        ),
+        MasterNavItem(
+          label: 'Users & Visitors',
+          icon: Icons.manage_accounts,
+          onTap: () => setState(() => _selectedSection = 2),
+        ),
+        MasterNavItem(
+          label: 'Canteen Items',
+          icon: Icons.storefront,
+          onTap: () => setState(() => _selectedSection = 3),
+        ),
+        MasterNavItem(
+          label: 'Ledger',
+          icon: Icons.account_balance_wallet,
+          onTap: () => setState(() => _selectedSection = 4),
+        ),
+        MasterNavItem(
+          label: 'Register Prisoner',
+          icon: Icons.person_add,
+          onTap: () => _openPrisonerForm(),
+        ),
+        MasterNavItem(
+          label: 'Add Canteen Item',
+          icon: Icons.add_box,
+          onTap: () => _openCanteenItemForm(),
+        ),
+      ],
+      body: Scaffold(
+        appBar: AppBar(
+          leading: BackNavHelper.leadingIconButton(context),
         title: const Text('UPS Administration'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Sign Out',
-            onPressed: () => FirebaseAuth.instance.signOut(),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            color: _maroon,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 10,
+          actions: [
+            BookingNotificationBell(
+              stream: FirebaseFirestore.instance.collection('canteen_bookings').snapshots(),
+              controller: _adminNotificationController,
+              role: NotificationRole.admin,
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Image.asset(
-                    'assets/images/uganda-prisons.png',
-                    height: 36,
-                    width: 36,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'ADMINISTRATION — DIRECTORY, USERS & ITEMS',
-                    style: TextStyle(
+            IconButton(
+              icon: const Icon(Icons.logout),
+              tooltip: 'Sign Out',
+              onPressed: () => FirebaseAuth.instance.signOut(),
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            BookingStatusBanner(
+              stream: FirebaseFirestore.instance.collection('canteen_bookings').snapshots(),
+              controller: _adminNotificationController,
+              role: NotificationRole.admin,
+            ),
+            Container(
+              width: double.infinity,
+              color: _maroon,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
                       color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Image.asset(
+                      'assets/images/uganda-prisons.png',
+                      height: 36,
+                      width: 36,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'Search name, ID, email, item, ref...',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      suffixIcon: _searchQuery.isEmpty
-                          ? null
-                          : IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _selectedStation,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'ADMINISTRATION — DIRECTORY, USERS & ITEMS',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
                       ),
                     ),
-                    items: PortalModels.prisonStations
-                        .map(
-                          (station) => DropdownMenuItem(
-                            value: station,
-                            child: Text(
-                              station,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedStation = val);
-                      }
-                    },
                   ),
-                ),
-              ],
-            ),
-          ),
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('inmate_transactions')
-                    .snapshots(),
-                builder: (context, txSnap) {
-                  final txRows = (txSnap.data?.docs ?? const [])
-                      .map((d) => Map<String, dynamic>.from(d.data() as Map))
-                      .toList();
-                  return Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    color: const Color(0xFFFFF5F7),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: txRows.isEmpty
-                              ? null
-                              : () => ExcelExporter.exportTransactionsCsv(
-                                    rows: txRows,
-                                    fileName: 'admin_transactions.csv',
-                                  ),
-                          icon: const Icon(Icons.file_download, size: 18),
-                          label: Text('Export Transactions (${txRows.length})'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: txRows.isEmpty
-                              ? null
-                              : () => ExcelExporter.exportStatementCsv(
-                                    title: 'UPS Admin Financial Statement',
-                                    rows: txRows,
-                                    fileName: 'admin_financial_statement.csv',
-                                  ),
-                          icon: const Icon(Icons.table_view, size: 18),
-                          label: const Text('Export Statement'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                ],
               ),
-              _buildSectionSelector(),
-          Expanded(child: _buildCurrentSection()),
-        ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Search name, ID, email, item, ref...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedStation,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
+                      items: PortalModels.prisonStations
+                          .map(
+                            (station) => DropdownMenuItem(
+                              value: station,
+                              child: Text(
+                                station,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() => _selectedStation = val);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            StreamBuilder(
+              stream: FirebaseFirestore.instance
+                  .collection('inmate_transactions')
+                  .snapshots(),
+              builder: (context, txSnap) {
+                final txRows = (txSnap.data?.docs ?? const [])
+                    .map((d) => Map<String, dynamic>.from(d.data()))
+                    .toList();
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  color: const Color(0xFFFFF5F7),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: txRows.isEmpty
+                            ? null
+                            : () => ExcelExporter.exportTransactionsCsv(
+                                  rows: txRows,
+                                  fileName: 'admin_transactions.csv',
+                                ),
+                        icon: const Icon(Icons.file_download, size: 18),
+                        label: Text('Export Transactions (${txRows.length})'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: txRows.isEmpty
+                            ? null
+                            : () => ExcelExporter.exportStatementCsv(
+                                  title: 'UPS Admin Financial Statement',
+                                  rows: txRows,
+                                  fileName: 'admin_financial_statement.csv',
+                                ),
+                        icon: const Icon(Icons.table_view, size: 18),
+                        label: const Text('Export Statement'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            _buildSectionSelector(),
+            Expanded(child: _buildCurrentSection()),
+          ],
+        ),
       ),
     );
   }
-}
 
+  Future<void> _recordDeliveryLedgerEntry(
+    String bookingId,
+    Map<String, dynamic> bookingData,
+  ) async {
+    final inmateNo =
+        (bookingData['inmateNo'] ?? '').toString().trim().toUpperCase();
+    final amount = ((bookingData['totalAmount'] as num?)?.toDouble() ?? 0.0);
+    if (inmateNo.isEmpty || amount <= 0) return;
+
+    final ledgerRef = FirebaseFirestore.instance
+        .collection('inmate_transactions')
+        .doc('booking_${bookingId}_delivered');
+
+    await ledgerRef.set({
+      'bookingId': bookingId,
+      'receiptRef': (bookingData['receiptRef'] ?? bookingId).toString(),
+      'inmateNo': inmateNo,
+      'station': (bookingData['station'] ?? '').toString(),
+      'type': 'CANTEEN_DELIVERY',
+      'direction': 'DEBIT',
+      'amount': amount,
+      'paymentStatus': (bookingData['paymentStatus'] ?? 'VERIFIED').toString(),
+      'items': bookingData['items'] ?? const [],
+      'deliveredAt': FieldValue.serverTimestamp(),
+      'createdAt': bookingData['createdAt'] ?? FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Widget _buildDeliveryLedgerSection() {
+    final query = _ledgerSearchQuery.trim().toUpperCase();
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        TextField(
+          decoration: const InputDecoration(
+            labelText: 'Filter Ledger by Inmate No or Receipt Ref',
+            prefixIcon: Icon(Icons.receipt_long),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) => setState(() => _ledgerSearchQuery = value),
+        ),
+        const SizedBox(height: 12),
+        StreamBuilder(
+          stream: FirebaseFirestore.instance
+              .collection('inmate_transactions')
+              .limit(100)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Text('Ledger error: ${snapshot.error}');
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final docs = (snapshot.data?.docs ?? const []).where((doc) {
+              if (query.isEmpty) return true;
+              final data = doc.data();
+              final inmateNo = (data['inmateNo'] ?? '').toString().toUpperCase();
+              final receiptRef =
+                  (data['receiptRef'] ?? '').toString().toUpperCase();
+              return inmateNo.contains(query) || receiptRef.contains(query);
+            }).toList();
+
+            if (docs.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No matching ledger entries found.'),
+              );
+            }
+
+            return ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: docs.length,
+              itemBuilder: (context, index) {
+                final data = docs[index].data();
+                final inmateNo = (data['inmateNo'] ?? '').toString();
+                final receiptRef =
+                    (data['receiptRef'] ?? docs[index].id).toString();
+                final amount = ((data['amount'] as num?)?.toDouble() ?? 0.0);
+                final type = (data['type'] ?? 'TRANSACTION').toString();
+                final station = (data['station'] ?? '').toString();
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    leading: const Icon(Icons.check_circle_outline),
+                    title: Text('$inmateNo - $receiptRef'),
+                    subtitle: Text(
+                      station.isNotEmpty ? '$type - $station' : type,
+                    ),
+                    trailing: Text(
+                      'UGX ${amount.toStringAsFixed(0)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
