@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasUserDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRoleLower() {
+      return hasUserDoc() && ('role' in userDoc().data) && (userDoc().data.role is string)
+        ? userDoc().data.role.lower()
+        : '';
+    }
+
+    function isStaffOrAdmin() {
+      return isSignedIn() && (
+        userRoleLower() in ['admin', 'oic', 'occ', 'finance', 'booking', 'canteen_manager', 'staff']
+      );
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isStaffOrAdmin());
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && (
+          !('role' in request.resource.data)
+          || (request.resource.data.role is string && request.resource.data.role.lower() == 'visitor')
+          || isStaffOrAdmin()
+        );
+      allow update: if isSignedIn() && (request.auth.uid == uid || isStaffOrAdmin());
+      allow delete: if isStaffOrAdmin();
+    }
+
+    match /inmates/{inmateNo} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isStaffOrAdmin();
+    }
+
+    match /canteen_items/{itemId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isStaffOrAdmin();
+    }
+
+    match /canteen_bookings/{bookingId} {
+      allow read: if isSignedIn() && (
+        isStaffOrAdmin()
+        || resource.data.purchaserUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.purchaserUid == request.auth.uid
+        && request.resource.data.fulfillmentStatus == 'PENDING_VERIFICATION'
+        && request.resource.data.paymentStatus == 'PENDING_VERIFICATION'
+        && request.resource.data.totalAmount is number
+        && request.resource.data.totalAmount > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0;
+
+      allow update: if isStaffOrAdmin();
+      allow delete: if isStaffOrAdmin();
+    }
+
+    match /inmate_transactions/{txId} {
+      allow read: if isStaffOrAdmin();
+      allow create, update, delete: if isStaffOrAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isSignedIn() && (
+        isStaffOrAdmin()
+        || resource.data.recipientUid == request.auth.uid
+      );
+      allow create: if isSignedIn() && (
+        isStaffOrAdmin()
+        || request.resource.data.recipientUid == request.auth.uid
+      );
+      allow update: if isSignedIn() && (
+        isStaffOrAdmin()
+        || resource.data.recipientUid == request.auth.uid
+      );
+      allow delete: if isStaffOrAdmin();
+    }
+  }
+}

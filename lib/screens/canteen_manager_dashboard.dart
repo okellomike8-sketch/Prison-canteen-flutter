@@ -1,9 +1,11 @@
+import '../widgets/booking_notification_bar.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../widgets/back_nav_helper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
@@ -17,6 +19,7 @@ class CanteenManagerDashboard extends StatefulWidget {
 }
 
 class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
+  final BookingNotificationController _managerNotificationController = BookingNotificationController();
   static const Color _maroon = Color(0xFF7A001E);
   final NumberFormat _currencyFormat = NumberFormat('#,##0', 'en_US');
   final ImagePicker _picker = ImagePicker();
@@ -48,12 +51,18 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
       void Function(void Function()) setModalState,
     ) async {
       try {
-        final XFile? photo = await _picker.pickImage(
+        XFile? photo = await _picker.pickImage(
           source: source,
           maxWidth: 600,
           maxHeight: 600,
           imageQuality: 75,
         );
+        if (photo == null) {
+          final lost = await _picker.retrieveLostData();
+          if (!lost.isEmpty && lost.file != null) {
+            photo = lost.file;
+          }
+        }
         if (photo != null) {
           final bytes = await photo.readAsBytes();
           setModalState(() {
@@ -308,8 +317,14 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: BackNavHelper.leadingIconButton(context),
         title: const Text('Canteen Manager'),
         actions: [
+          BookingNotificationBell(
+            stream: FirebaseFirestore.instance.collection('canteen_bookings').snapshots(),
+            controller: _managerNotificationController,
+            role: NotificationRole.canteenManager,
+          ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Sign Out',
@@ -318,7 +333,12 @@ class _CanteenManagerDashboardState extends State<CanteenManagerDashboard> {
         ],
       ),
       body: Column(
-        children: [
+      children: [
+          BookingStatusBanner(
+            stream: FirebaseFirestore.instance.collection('canteen_bookings').snapshots(),
+            controller: _managerNotificationController,
+            role: NotificationRole.canteenManager,
+          ),
           Container(
             width: double.infinity,
             color: _maroon,

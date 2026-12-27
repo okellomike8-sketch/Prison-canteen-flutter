@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -39,16 +39,23 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _capturePhoto() async {
     try {
-      final XFile? photo = await _picker.pickImage(
+      XFile? photo = await _picker.pickImage(
         source: ImageSource.camera,
         maxWidth: 600,
         maxHeight: 600,
         imageQuality: 75,
       );
+      if (photo == null) {
+        final lost = await _picker.retrieveLostData();
+        if (!lost.isEmpty && lost.file != null) {
+          photo = lost.file;
+        }
+      }
       if (photo != null) {
-        final bytes = await photo.readAsBytes();
+        final XFile captured = photo;
+        final bytes = await captured.readAsBytes();
         setState(() {
-          _selectedImage = File(photo.path);
+          _selectedImage = File(captured.path);
           _base64Image = base64Encode(bytes);
         });
       }

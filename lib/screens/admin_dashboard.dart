@@ -1760,22 +1760,6 @@ if ((data['paymentStatus'] == 'HELD_FOR_REFUND' || data['refundHold'] == true ||
         ),
       ],
       body: Scaffold(
-        appBar: AppBar(
-          leading: BackNavHelper.leadingIconButton(context),
-        title: const Text('UPS Administration'),
-          actions: [
-            BookingNotificationBell(
-              stream: FirebaseFirestore.instance.collection('canteen_bookings').snapshots(),
-              controller: _adminNotificationController,
-              role: NotificationRole.admin,
-            ),
-            IconButton(
-              icon: const Icon(Icons.logout),
-              tooltip: 'Sign Out',
-              onPressed: () => FirebaseAuth.instance.signOut(),
-            ),
-          ],
-        ),
         body: Column(
           children: [
             BookingStatusBanner(

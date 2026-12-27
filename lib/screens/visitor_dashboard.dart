@@ -1,8 +1,10 @@
+import '../widgets/booking_notification_bar.dart';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../widgets/back_nav_helper.dart';
 import 'package:intl/intl.dart';
 
 import '../canteen_catalog.dart';
@@ -22,6 +24,7 @@ class VisitorDashboard extends StatefulWidget {
 }
 
 class _VisitorDashboardState extends State<VisitorDashboard> {
+  final BookingNotificationController _visitorNotificationController = BookingNotificationController();
   static const Color _maroon = Color(0xFF7A001E);
   static const String _gazettedNumber = '0770001122';
 
@@ -82,35 +85,41 @@ class _VisitorDashboardState extends State<VisitorDashboard> {
       _cart.clear();
     });
 
+    final rawQuery = _searchController.text.trim();
+    final candidates = <String>{
+      query,
+      if (rawQuery.isNotEmpty) rawQuery,
+    };
+
     try {
-      final byInmateNo = await FirebaseFirestore.instance
-          .collection('inmates')
-          .where('inmateNo', isEqualTo: query)
-          .limit(1)
-          .get();
+      final inmatesCol = FirebaseFirestore.instance.collection('inmates');
 
-      if (byInmateNo.docs.isNotEmpty) {
-        setState(() {
-          _foundPrisoner = {
-            ...byInmateNo.docs.first.data(),
-            'id': byInmateNo.docs.first.id,
-          };
-        });
-        return;
-      }
+      for (final candidate in candidates) {
+        final byInmateNo = await inmatesCol
+            .where('inmateNo', isEqualTo: candidate)
+            .limit(1)
+            .get();
 
-      final directDoc = await FirebaseFirestore.instance
-          .collection('inmates')
-          .doc(query)
-          .get();
+        if (byInmateNo.docs.isNotEmpty) {
+          setState(() {
+            _foundPrisoner = {
+              ...byInmateNo.docs.first.data(),
+              'id': byInmateNo.docs.first.id,
+            };
+          });
+          return;
+        }
 
-      if (directDoc.exists && directDoc.data() != null) {
-        setState(() {
-          _foundPrisoner = {
-            ...directDoc.data()!,
-            'id': directDoc.id,
-          };
-        });
+        final directDoc = await inmatesCol.doc(candidate).get();
+        if (directDoc.exists && directDoc.data() != null) {
+          setState(() {
+            _foundPrisoner = {
+              ...directDoc.data()!,
+              'id': directDoc.id,
+            };
+          });
+          return;
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -207,15 +216,15 @@ class _VisitorDashboardState extends State<VisitorDashboard> {
         'inmateId': (_foundPrisoner!['id'] ?? inmateNo).toString(),
         'inmateNo': inmateNo,
         'prisonerName': prisonerName,
-        'purchaserUid': widget.uid,
+        'purchaserUid': FirebaseAuth.instance.currentUser?.uid ?? widget.uid,
         'purchaserName': (widget.userData['fullName'] ?? 'Visitor').toString(),
         'purchaserPhone': phone,
         'momoPhone': phone,
         'gazettedNumber': _gazettedNumber,
         'items': bookingItems,
         'totalAmount': _totalAmount,
-        'paymentStatus': 'PAID',
-        'fulfillmentStatus': 'BOOKED',
+        'paymentStatus': 'PENDING_VERIFICATION',
+        'fulfillmentStatus': 'PENDING_VERIFICATION',
         'createdAt': FieldValue.serverTimestamp(),
         'signatureBase64': '',
         'deliveryPhotoBase64': '',
@@ -375,8 +384,16 @@ class _VisitorDashboardState extends State<VisitorDashboard> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: BackNavHelper.leadingIconButton(context),
         title: const Text('Relative & Visitor Canteen'),
         actions: [
+          BookingNotificationBell(
+            stream: FirebaseFirestore.instance
+                .collection('canteen_bookings')
+                .where('purchaserUid', isEqualTo: widget.uid).snapshots(),
+            controller: _visitorNotificationController,
+            role: NotificationRole.visitor,
+          ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Sign Out',
@@ -386,6 +403,13 @@ class _VisitorDashboardState extends State<VisitorDashboard> {
       ),
       body: Column(
         children: [
+          BookingStatusBanner(
+            stream: FirebaseFirestore.instance
+                .collection('canteen_bookings')
+                .where('purchaserUid', isEqualTo: widget.uid).snapshots(),
+            controller: _visitorNotificationController,
+            role: NotificationRole.visitor,
+          ),
           Container(
             width: double.infinity,
             color: _maroon,
